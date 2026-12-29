@@ -1,8 +1,9 @@
 # cockpit-DW-terminal
 
-> Persistent `tmux`/PTY WebGL terminal plugin for Linux Cockpit (`180`–`362+`, AlmaLinux/Rocky/RHEL/Fedora/Ubuntu/Debian/openSUSE/Arch) built by [Dim Works](https://www.dimworks.org). Zero-CDN Rollup bundle (`436 KB`), smart mouse & copy/paste, roll-up zen toolbar, `RO`/`USER`/`ADMIN` role modes, 8 TrueColor themes, 6 languages, OWASP Top 10 hardened, MIT License.
+> Multi-tab persistent `tmux`/PTY WebGL terminal plugin (`v1.1.0`) for Linux Cockpit (`180`–`362+`, AlmaLinux/Rocky/RHEL/Fedora/Ubuntu/Debian/openSUSE/Arch) built by [Dim Works](https://www.dimworks.org). Zero-CDN Rollup bundle (`443 KB`), single-active-WebGL pooling, per-tab roles, smart mouse & copy/paste, roll-up zen toolbar, 8 TrueColor themes, 6 languages, OWASP Top 10 hardened, MIT License.
 
 ## Key Capabilities
+- Up to 16 concurrent multi-tab PTY terminals with unread activity dots, per-tab `RO`/`USER`/`ADMIN` roles, detach-on-close (`Alt+T`/`Alt+W`/`Alt+1..9`), and Zen Roll-Up `< / >` switcher.
 - Persistent `tmux` sessions (fallback to `screen` or login shell) over Cockpit native PTY channels.
 - Roll-up zen toolbar (`F11` floating pill) + collapsible session sidebar + up to 50,000-line scrollback + inline search (`Ctrl+F`) + `.log` export.
 - Smart `Ctrl+C`, Copy-on-Select (PuTTY style), configurable Right-Click (context menu / direct paste), Mouse mode toggle (Free Copy / Tmux), OSC 52 (2 MiB capped), multi-line paste confirmation guard.

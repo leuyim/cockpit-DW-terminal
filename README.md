@@ -23,9 +23,10 @@
 
 ## Why `cockpit-DW-terminal`?
 
-Cockpit's default terminal closes when your browser tab disconnects or network drops, forces memorizing `tmux` shortcuts, and fights mouse selection vs copy/paste. **DW Terminal** solves all of it in a single **zero-CDN, Rollup-bundled (`436 KB`)** plugin requiring **no Node.js runtime** on target servers.
+Cockpit's default terminal closes when your browser tab disconnects or network drops, forces memorizing `tmux` shortcuts, and fights mouse selection vs copy/paste. **DW Terminal v1.1.0** solves all of it in a single **zero-CDN, Rollup-bundled (`443 KB`)** plugin requiring **no Node.js runtime** on target servers.
 
 ### Highlights
+- **Multi-Tab Concurrent Terminals (`v1.1.0`):** Open up to **16 simultaneous live PTY tabs** with independent per-tab roles (`RO`/`USER`/`ADMIN`), unread activity indicator dots on background tabs, **single-active-WebGL context pooling** (zero GPU context exhaustion), automatic tab restoration across reloads, and Zen Roll-Up `< / >` tab switcher (`Alt+T` new, `Alt+W` detach, `Alt+1..9` jump, `Alt+[`/`]` cycle). Closing a tab only **detaches** — your `tmux` session stays alive!
 - **Persistent Sessions (Never Lose Work):** Backed by `tmux` (with automatic fallback to `screen` or login shell) over native Cockpit PTY channels. Close your tab, reload, or drop Wi-Fi — your processes and scrollback stay alive.
 - **Roll-Up / Zen Collapse + Long Scrollback:** Collapse the sidebar or roll up the entire toolbar into a compact floating pill (`32 px`, `F11`). Configurable scrollback up to **50,000 lines** with inline search (`Ctrl+F`, case/regex) and 1-click `.log` export.
 - **Frictionless Mouse & Copy/Paste:**

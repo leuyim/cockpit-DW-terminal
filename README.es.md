@@ -23,9 +23,10 @@
 
 ## Características Principales
 
+- **Multiterminal por pestañas (`v1.1.0`):** hasta **16 pestañas PTY activas en paralelo**, roles independientes por pestaña (`RO`/`USER`/`ADMIN`), punto azul de actividad no leída, **pool de 1 solo contexto WebGL activo** (sin agotar GPU), restauración automática al recargar y selector `< / >` en modo Roll-Up (`Alt+T` nueva, `Alt+W` desconectar sin matar `tmux`, `Alt+1..9` ir directo, `Alt+[`/`]` cambiar).
 - **Sesiones persistentes tipo `tmux` (no se cierran):** conectadas por PTY nativo de `cockpit-bridge` (fallback automático a `screen` o shell). Si cierras la pestaña o se corta el internet, tus procesos y paneles siguen vivos.
 - **Roll-Up / Zen Mode + Scrollback largo:** enrolla la barra y el panel lateral en una píldora flotante compacta (`F11`). Historial persistente de hasta **50,000 líneas**, búsqueda en vivo (`Ctrl+F`) y exportación `.log`.
-- **Bundle Rollup ultra liviano (zero-CDN, `436 KB`):** `xterm.js` v5 + `WebGL` (fallback automático a Canvas) + `Fit` + `Search` + `WebLinks`. Cero Node.js requerido en servidores destino.
+- **Bundle Rollup ultra liviano (zero-CDN, `443 KB`):** `xterm.js` v5 + `WebGL` (fallback automático a Canvas) + `Fit` + `Search` + `WebLinks`. Cero Node.js requerido en servidores destino.
 - **Mouse + Copiar/Pegar sin peleas:**
   - **`Ctrl+C` inteligente:** copia si hay selección; si no, envía `SIGINT`.
   - **Copiar al seleccionar** (estilo PuTTY) y **clic derecho configurable** (menú contextual o pegado directo).

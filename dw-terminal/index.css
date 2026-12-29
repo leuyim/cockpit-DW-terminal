@@ -301,11 +301,155 @@ html, body {
   padding: 6px;
   background: var(--ui-bg);
   overflow: hidden;
+  position: relative;
+}
+
+.dw-term-pane {
+  display: none;
+  width: 100%;
+  height: 100%;
+}
+
+.dw-term-pane.active {
+  display: block;
 }
 
 .dw-terminal-wrap .xterm {
   height: 100%;
   width: 100%;
+}
+
+.dw-tabbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 6px;
+  background: var(--ui-surface);
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.dw-tab-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.dw-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 210px;
+  height: 26px;
+  padding: 0 6px 0 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ui-muted);
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.dw-tab:hover {
+  background: var(--ui-surface-2);
+  color: var(--ui-text);
+}
+
+.dw-tab.active {
+  background: var(--ui-surface-2);
+  border-color: var(--ui-accent);
+  color: var(--ui-text);
+  font-weight: 600;
+}
+
+.dw-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ui-warn);
+  flex-shrink: 0;
+}
+.dw-tab-dot.ok { background: var(--ui-ok); }
+.dw-tab-dot.err { background: var(--ui-danger); }
+
+.dw-tab-unread {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ui-accent);
+  box-shadow: 0 0 8px var(--ui-accent);
+  flex-shrink: 0;
+  animation: dw-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes dw-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.dw-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dw-tab-role {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.dw-tab-role.ro {
+  background: rgba(251, 191, 36, 0.18);
+  color: var(--ui-warn);
+}
+.dw-tab-role.admin {
+  background: rgba(248, 113, 113, 0.2);
+  color: var(--ui-danger);
+}
+
+.dw-tab-close {
+  background: transparent;
+  border: 0;
+  color: var(--ui-muted);
+  cursor: pointer;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1;
+}
+.dw-tab-close:hover {
+  color: var(--ui-text);
+  background: rgba(148, 163, 184, 0.2);
+}
+
+.dw-tab-add {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-2);
+  color: var(--ui-text);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.dw-tab-add:hover {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
 }
 
 .dw-drawer {

@@ -24,6 +24,7 @@ import {
 } from "./tmux.js";
 
 const STORAGE_KEY = "dw_terminal_prefs_v1";
+const MAX_TABS = 16;
 
 const DEFAULT_PREFS = {
   theme: "dimworks-dark",
@@ -40,6 +41,8 @@ const DEFAULT_PREFS = {
   rolledUp: false,
   lang: detectLanguage(),
   lastSession: "main",
+  openTabs: [{ sessionName: "main", role: "user" }],
+  activeTabIndex: 0,
 };
 
 function loadPrefs() {
@@ -67,25 +70,44 @@ const state = {
   prefs: loadPrefs(),
   backend: "tmux",
   distroHint: "",
-  activeSession: "main",
-  role: "user",
   adminAllowed: false,
-  channel: null,
-  connected: false,
+  tabs: [],
+  activeTabId: null,
+  nextTabSeq: 1,
   webglAddon: null,
+  webglOwnerId: null,
   resizeTimer: null,
   toastTimer: null,
   t: makeTranslator("en"),
 };
-state.activeSession = safeInitialSession(state.prefs.lastSession);
 state.t = makeTranslator(state.prefs.lang);
 
-function safeInitialSession(name) {
+function getActiveTab() {
+  return state.tabs.find((t) => t.id === state.activeTabId) || null;
+}
+
+function safeSessionName(name, fallback = "main") {
   try {
     return validateSessionName(name);
   } catch {
-    return "main";
+    return fallback;
   }
+}
+
+function sanitizeRole(role) {
+  if (role === "ro") return "ro";
+  if (role === "admin" && state.adminAllowed) return "admin";
+  return "user";
+}
+
+function persistTabs() {
+  const activeIdx = Math.max(0, state.tabs.findIndex((t) => t.id === state.activeTabId));
+  state.prefs.openTabs = state.tabs.map((t) => ({ sessionName: t.sessionName, role: t.role }));
+  state.prefs.activeTabIndex = activeIdx;
+  if (state.tabs[activeIdx]) {
+    state.prefs.lastSession = state.tabs[activeIdx].sessionName;
+  }
+  savePrefs(state.prefs);
 }
 
 function showToast(msg) {
@@ -139,85 +161,69 @@ function openModal({ title, body, textarea = false, initialValue = "", confirmLa
   });
 }
 
-// --- Initialize xterm.js ---
-const term = new Terminal({
-  allowProposedApi: true,
-  fontSize: Number(state.prefs.fontSize) || 14,
-  fontFamily: state.prefs.fontFamily,
-  cursorStyle: state.prefs.cursorStyle,
-  cursorBlink: Boolean(state.prefs.cursorBlink),
-  scrollback: Number(state.prefs.scrollback) || 25000,
-  rightClickSelectsWord: false,
-  macOptionIsMeta: true,
-  convertEol: false,
-  theme: (THEMES[state.prefs.theme] || THEMES["dimworks-dark"]).xterm,
-});
+// --- Single-Active-WebGL Context Pool ---
+function detachWebgl() {
+  if (state.webglAddon) {
+    try { state.webglAddon.dispose(); } catch {}
+    state.webglAddon = null;
+    state.webglOwnerId = null;
+  }
+}
 
-const fitAddon = new FitAddon();
-const searchAddon = new SearchAddon();
-const webLinksAddon = new WebLinksAddon();
-term.loadAddon(fitAddon);
-term.loadAddon(searchAddon);
-term.loadAddon(webLinksAddon);
-
-const container = el("terminal-container");
-term.open(container);
-applyTheme(state.prefs.theme, term);
-
-function setWebglEnabled(enabled) {
+function attachWebglTo(tab) {
   const badge = el("renderer-badge");
-  if (!enabled) {
-    if (state.webglAddon) {
-      try { state.webglAddon.dispose(); } catch {}
-      state.webglAddon = null;
-    }
+  if (!state.prefs.webgl || !tab) {
+    detachWebgl();
     badge.textContent = "canvas";
     return;
   }
-  if (state.webglAddon) {
+  if (state.webglOwnerId === tab.id && state.webglAddon) {
     badge.textContent = "webgl";
     return;
   }
+  detachWebgl();
   try {
     const addon = new WebglAddon();
     addon.onContextLoss(() => {
-      addon.dispose();
-      state.webglAddon = null;
-      badge.textContent = "canvas";
+      if (state.webglAddon === addon) {
+        detachWebgl();
+        badge.textContent = "canvas";
+      }
     });
-    term.loadAddon(addon);
+    tab.term.loadAddon(addon);
     state.webglAddon = addon;
+    state.webglOwnerId = tab.id;
     badge.textContent = "webgl";
   } catch {
-    state.webglAddon = null;
+    detachWebgl();
     badge.textContent = "canvas";
   }
 }
 
-setWebglEnabled(Boolean(state.prefs.webgl));
-attachOsc52Handler(term, () => showToast(state.t("copied")));
-
 // --- Copy / Paste Helpers ---
-async function copySelection() {
-  const sel = term.getSelection();
+async function copySelection(tab = getActiveTab()) {
+  if (!tab) return false;
+  const sel = tab.term.getSelection();
   if (!sel) return false;
   const ok = await copyText(sel);
   showToast(state.t(ok ? "copied" : "copyFailed"));
   return ok;
 }
 
-function sendRaw(data) {
-  if (state.role === "ro") {
+function sendRaw(tab, data) {
+  if (!tab) return false;
+  if (tab.role === "ro") {
     showToast(state.t("pasteBlockedRo"));
     return false;
   }
-  if (!state.channel || !state.connected) return false;
-  state.channel.send(data);
+  if (!tab.channel || !tab.connected) return false;
+  tab.channel.send(data);
   return true;
 }
 
-async function doPaste({ stripNewlines = false } = {}) {
-  if (state.role === "ro") {
+async function doPaste({ stripNewlines = false } = {}, tab = getActiveTab()) {
+  if (!tab) return;
+  if (tab.role === "ro") {
     showToast(state.t("pasteBlockedRo"));
     return;
   }
@@ -244,72 +250,45 @@ async function doPaste({ stripNewlines = false } = {}) {
     });
     if (!conf.ok) return;
   }
-  // Bracketed paste mode when supported keeps shells safe
-  if (term.modes && term.modes.bracketedPasteMode) {
-    sendRaw(`\x1b[200~${text}\x1b[201~`);
+  if (tab.term.modes && tab.term.modes.bracketedPasteMode) {
+    sendRaw(tab, `\x1b[200~${text}\x1b[201~`);
   } else {
-    sendRaw(text);
+    sendRaw(tab, text);
   }
-  term.focus();
+  tab.term.focus();
 }
 
-// --- Smart Keyboard Handling ---
-term.attachCustomKeyEventHandler((ev) => {
-  if (ev.type !== "keydown") return true;
-  const key = ev.key.toLowerCase();
+// --- Search Bar ---
+function openSearch() {
+  const bar = el("search-bar");
+  bar.classList.remove("hidden");
+  el("input-search").focus();
+  el("input-search").select();
+  fitAndResize(getActiveTab());
+}
 
-  // Smart Ctrl+C: copy if selection active, else send SIGINT
-  if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && key === "c") {
-    if (term.hasSelection()) {
-      copySelection();
-      return false;
-    }
-    return true;
+function closeSearch() {
+  el("search-bar").classList.add("hidden");
+  const tab = getActiveTab();
+  if (tab) {
+    tab.term.focus();
+    fitAndResize(tab);
   }
-  // Ctrl+Shift+C: always copy
-  if (ev.ctrlKey && ev.shiftKey && key === "c") {
-    copySelection();
-    return false;
-  }
-  // Ctrl+Shift+V: paste with multi-line guard
-  if (ev.ctrlKey && ev.shiftKey && key === "v") {
-    doPaste();
-    return false;
-  }
-  // Ctrl+F / Ctrl+Shift+F: inline search
-  if (ev.ctrlKey && !ev.altKey && key === "f") {
-    openSearch();
-    return false;
-  }
-  // F11: roll-up / zen mode
-  if (ev.key === "F11") {
-    ev.preventDefault();
-    toggleRollup();
-    return false;
-  }
-  return true;
-});
+}
 
-// Copy-on-select (PuTTY style)
-container.addEventListener("mouseup", () => {
-  if (!state.prefs.copyOnSelect) return;
-  setTimeout(() => {
-    if (term.hasSelection()) {
-      copySelection();
-    }
-  }, 15);
-});
+function doSearch(direction) {
+  const tab = getActiveTab();
+  const q = el("input-search").value;
+  if (!tab || !q) return;
+  const opts = {
+    caseSensitive: el("chk-search-case").checked,
+    regex: el("chk-search-regex").checked,
+  };
+  if (direction === "prev") tab.searchAddon.findPrevious(q, opts);
+  else tab.searchAddon.findNext(q, opts);
+}
 
-// Right-click menu or direct paste
-container.addEventListener("contextmenu", (ev) => {
-  ev.preventDefault();
-  if (state.prefs.rightClick === "paste") {
-    doPaste();
-    return;
-  }
-  showContextMenu(ev.clientX, ev.clientY);
-});
-
+// --- Context Menu ---
 document.addEventListener("click", (ev) => {
   const menu = el("context-menu");
   if (!menu.contains(ev.target)) {
@@ -317,11 +296,12 @@ document.addEventListener("click", (ev) => {
   }
 });
 
-function showContextMenu(x, y) {
+function showContextMenu(x, y, tab) {
+  if (!tab) return;
   const menu = el("context-menu");
   while (menu.firstChild) menu.removeChild(menu.firstChild);
   const t = state.t;
-  const ro = state.role === "ro";
+  const ro = tab.role === "ro";
   const isTmux = state.backend === "tmux";
 
   const addItem = (label, handler, disabled = false) => {
@@ -342,21 +322,24 @@ function showContextMenu(x, y) {
     menu.appendChild(s);
   };
 
-  addItem(t("copy"), () => copySelection(), !term.hasSelection());
-  addItem(t("paste"), () => doPaste(), ro);
-  addItem(t("safePaste"), () => doPaste({ stripNewlines: true }), ro);
+  addItem(t("copy"), () => copySelection(tab), !tab.term.hasSelection());
+  addItem(t("paste"), () => doPaste({}, tab), ro);
+  addItem(t("safePaste"), () => doPaste({ stripNewlines: true }, tab), ro);
+  addSep();
+  addItem(t("newTab"), () => openNewAutoTab());
+  addItem(t("closeTab"), () => closeTab(tab.id));
   addSep();
   addItem(t("search"), () => openSearch());
   addItem(state.prefs.mouseOn ? t("mouseSmart") : t("mouseApp"), () => toggleMouseMode(), !isTmux || ro);
   addSep();
-  addItem(t("splitH"), () => runTmuxAction(() => splitPane(state.activeSession, "h", state.role, state.adminAllowed)), !isTmux || ro);
-  addItem(t("splitV"), () => runTmuxAction(() => splitPane(state.activeSession, "v", state.role, state.adminAllowed)), !isTmux || ro);
-  addItem(t("newWin"), () => runTmuxAction(() => newWindow(state.activeSession, state.role, state.adminAllowed)), !isTmux || ro);
-  addItem(t("prevWin"), () => runTmuxAction(() => prevWindow(state.activeSession, state.role, state.adminAllowed)), !isTmux || ro);
-  addItem(t("nextWin"), () => runTmuxAction(() => nextWindow(state.activeSession, state.role, state.adminAllowed)), !isTmux || ro);
+  addItem(t("splitH"), () => runTmuxAction(() => splitPane(tab.sessionName, "h", tab.role, state.adminAllowed)), !isTmux || ro);
+  addItem(t("splitV"), () => runTmuxAction(() => splitPane(tab.sessionName, "v", tab.role, state.adminAllowed)), !isTmux || ro);
+  addItem(t("newWin"), () => runTmuxAction(() => newWindow(tab.sessionName, tab.role, state.adminAllowed)), !isTmux || ro);
+  addItem(t("prevWin"), () => runTmuxAction(() => prevWindow(tab.sessionName, tab.role, state.adminAllowed)), !isTmux || ro);
+  addItem(t("nextWin"), () => runTmuxAction(() => nextWindow(tab.sessionName, tab.role, state.adminAllowed)), !isTmux || ro);
   addSep();
-  addItem(t("exportLog"), () => exportScrollback());
-  addItem(t("clear"), () => term.clear());
+  addItem(t("exportLog"), () => exportScrollback(tab));
+  addItem(t("clear"), () => tab.term.clear());
 
   menu.classList.remove("hidden");
   const rect = menu.getBoundingClientRect();
@@ -366,44 +349,19 @@ function showContextMenu(x, y) {
   menu.style.top = `${Math.max(4, clampedY)}px`;
 }
 
-// --- Search Bar ---
-function openSearch() {
-  const bar = el("search-bar");
-  bar.classList.remove("hidden");
-  el("input-search").focus();
-  el("input-search").select();
-  fitAndResize();
-}
-
-function closeSearch() {
-  el("search-bar").classList.add("hidden");
-  term.focus();
-  fitAndResize();
-}
-
-function doSearch(direction) {
-  const q = el("input-search").value;
-  if (!q) return;
-  const opts = {
-    caseSensitive: el("chk-search-case").checked,
-    regex: el("chk-search-regex").checked,
-  };
-  if (direction === "prev") searchAddon.findPrevious(q, opts);
-  else searchAddon.findNext(q, opts);
-}
-
 // --- Scrollback Export ---
-async function exportScrollback() {
+async function exportScrollback(tab = getActiveTab()) {
+  if (!tab) return;
   let content = "";
   if (state.backend === "tmux") {
     try {
-      content = await captureScrollback(state.activeSession, state.prefs.scrollback, state.role, state.adminAllowed);
+      content = await captureScrollback(tab.sessionName, state.prefs.scrollback, tab.role, state.adminAllowed);
     } catch {
       content = "";
     }
   }
   if (!content) {
-    const buf = term.buffer.active;
+    const buf = tab.term.buffer.active;
     const lines = [];
     for (let i = 0; i < buf.length; i += 1) {
       const line = buf.getLine(i);
@@ -415,23 +373,26 @@ async function exportScrollback() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `dw-terminal-${state.activeSession}.log`;
+  a.download = `dw-terminal-${tab.sessionName}.log`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
 
-// --- PTY Channel Connection ---
-function fitAndResize() {
+// --- Tab Resize ---
+const container = el("terminal-container");
+
+function fitAndResize(tab = getActiveTab()) {
+  if (!tab || tab.id !== state.activeTabId) return;
   try {
-    fitAddon.fit();
+    tab.fitAddon.fit();
   } catch {
     return;
   }
-  if (state.channel && state.connected) {
+  if (tab.channel && tab.connected) {
     try {
-      state.channel.control({ window: { rows: term.rows, cols: term.cols } });
+      tab.channel.control({ window: { rows: tab.term.rows, cols: tab.term.cols } });
     } catch {
       // ignore closed channel
     }
@@ -440,57 +401,41 @@ function fitAndResize() {
 
 const roObserver = new ResizeObserver(() => {
   clearTimeout(state.resizeTimer);
-  state.resizeTimer = setTimeout(fitAndResize, 60);
+  state.resizeTimer = setTimeout(() => fitAndResize(getActiveTab()), 60);
 });
 roObserver.observe(container);
 
-function setConnStatus(ok) {
-  state.connected = ok;
-  const dot = el("conn-dot");
-  dot.classList.toggle("ok", ok);
-  dot.classList.toggle("err", !ok);
-  dot.title = ok ? state.t("connected") : state.t("disconnected");
-  el("banner-disconnect").classList.toggle("hidden", ok);
+// --- Tab Channel Lifecycle ---
+function disconnectTab(tab) {
+  if (tab.channel) {
+    try { tab.channel.close(); } catch {}
+    tab.channel = null;
+  }
+  tab.connected = false;
 }
 
-function disconnectChannel() {
-  if (state.channel) {
-    try { state.channel.close(); } catch {}
-    state.channel = null;
+async function connectTab(tab) {
+  disconnectTab(tab);
+  tab.term.reset();
+  if (tab.id === state.activeTabId) {
+    fitAndResize(tab);
   }
-}
-
-async function connectSession(sessionName) {
-  let safeName = "main";
-  try {
-    safeName = validateSessionName(sessionName);
-  } catch {
-    showToast(state.t("invalidSession"));
-    return;
-  }
-  state.activeSession = safeName;
-  state.prefs.lastSession = safeName;
-  savePrefs(state.prefs);
-  el("active-session-label").textContent = safeName;
-  el("pill-session").textContent = safeName;
-
-  disconnectChannel();
-  term.reset();
-  fitAndResize();
 
   let spawn;
   try {
     spawn = await buildAttachSpawn(
       state.backend,
-      safeName,
-      state.role,
+      tab.sessionName,
+      tab.role,
       state.adminAllowed,
       state.prefs.scrollback,
       state.prefs.mouseOn
     );
   } catch (err) {
-    term.writeln(`\r\n[DW Terminal] ${String(err && err.message ? err.message : err)}`);
-    setConnStatus(false);
+    tab.term.writeln(`\r\n[DW Terminal] ${String(err && err.message ? err.message : err)}`);
+    tab.connected = false;
+    syncActiveUI();
+    renderTabBar();
     return;
   }
 
@@ -498,62 +443,377 @@ async function connectSession(sessionName) {
     payload: "stream",
     spawn,
     pty: true,
-    window: { rows: term.rows || 24, cols: term.cols || 80 },
+    window: { rows: tab.term.rows || 24, cols: tab.term.cols || 80 },
     environ: ["TERM=xterm-256color", "COLORTERM=truecolor"],
   };
-  if (state.role === "admin" && state.adminAllowed) {
+  if (tab.role === "admin" && state.adminAllowed) {
     chOpts.superuser = "try";
   }
 
   const ch = cockpit.channel(chOpts);
-  state.channel = ch;
-  setConnStatus(true);
+  tab.channel = ch;
+  tab.connected = true;
 
   ch.addEventListener("message", (_ev, data) => {
-    term.write(data);
+    tab.term.write(data);
+    if (tab.id !== state.activeTabId && !tab.unread) {
+      tab.unread = true;
+      renderTabBar();
+    }
   });
   ch.addEventListener("close", (_ev, options) => {
-    if (state.channel !== ch) return;
-    setConnStatus(false);
+    if (tab.channel !== ch) return;
+    tab.connected = false;
     const reason = options && options.problem ? ` (${options.problem})` : "";
-    term.writeln(`\r\n[DW Terminal] ${state.t("disconnected")}${reason}`);
+    tab.term.writeln(`\r\n[DW Terminal] ${state.t("disconnected")}${reason}`);
+    syncActiveUI();
+    renderTabBar();
   });
 
-  term.focus();
+  if (tab.id === state.activeTabId) {
+    tab.term.focus();
+  }
+  syncActiveUI();
+  renderTabBar();
   refreshSessions();
 }
 
-term.onData((data) => {
-  if (state.role === "ro") {
+// --- Multi-Tab Management ---
+function nextAutoSessionName() {
+  const used = new Set(state.tabs.map((t) => t.sessionName));
+  if (!used.has("main")) return "main";
+  for (let i = 2; i <= 99; i += 1) {
+    const candidate = `term-${i}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `term-${Date.now() % 10000}`;
+}
+
+function createTab({ sessionName, role = "user", activate = true }) {
+  if (state.tabs.length >= MAX_TABS) {
+    showToast(state.t("tabLimitReached"));
+    return null;
+  }
+  const safeName = safeSessionName(sessionName, nextAutoSessionName());
+  const safeRole = sanitizeRole(role);
+  const id = `tab-${state.nextTabSeq++}`;
+
+  const pane = document.createElement("div");
+  pane.className = "dw-term-pane";
+  pane.dataset.tabId = id;
+  container.appendChild(pane);
+
+  const term = new Terminal({
+    allowProposedApi: true,
+    fontSize: Number(state.prefs.fontSize) || 14,
+    fontFamily: state.prefs.fontFamily,
+    cursorStyle: state.prefs.cursorStyle,
+    cursorBlink: Boolean(state.prefs.cursorBlink),
+    scrollback: Number(state.prefs.scrollback) || 25000,
+    rightClickSelectsWord: false,
+    macOptionIsMeta: true,
+    convertEol: false,
+    theme: (THEMES[state.prefs.theme] || THEMES["dimworks-dark"]).xterm,
+  });
+
+  const fitAddon = new FitAddon();
+  const searchAddon = new SearchAddon();
+  const webLinksAddon = new WebLinksAddon();
+  term.loadAddon(fitAddon);
+  term.loadAddon(searchAddon);
+  term.loadAddon(webLinksAddon);
+  term.open(pane);
+
+  const tab = {
+    id,
+    sessionName: safeName,
+    role: safeRole,
+    pane,
+    term,
+    fitAddon,
+    searchAddon,
+    channel: null,
+    connected: false,
+    unread: false,
+  };
+
+  attachOsc52Handler(term, () => showToast(state.t("copied")));
+
+  term.attachCustomKeyEventHandler((ev) => {
+    if (ev.type !== "keydown") return true;
+    const key = ev.key.toLowerCase();
+    if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && key === "c") {
+      if (term.hasSelection()) {
+        copySelection(tab);
+        return false;
+      }
+      return true;
+    }
+    if (ev.ctrlKey && ev.shiftKey && key === "c") {
+      copySelection(tab);
+      return false;
+    }
+    if (ev.ctrlKey && ev.shiftKey && key === "v") {
+      doPaste({}, tab);
+      return false;
+    }
+    if (ev.ctrlKey && !ev.altKey && key === "f") {
+      openSearch();
+      return false;
+    }
+    if (ev.key === "F11") {
+      ev.preventDefault();
+      toggleRollup();
+      return false;
+    }
+    // Multi-tab keyboard shortcuts
+    if (ev.altKey && !ev.ctrlKey && key === "t") {
+      ev.preventDefault();
+      openNewAutoTab();
+      return false;
+    }
+    if (ev.altKey && !ev.ctrlKey && key === "w") {
+      ev.preventDefault();
+      closeTab(tab.id);
+      return false;
+    }
+    if (ev.altKey && !ev.ctrlKey && ev.key === "[") {
+      ev.preventDefault();
+      cycleTab(-1);
+      return false;
+    }
+    if (ev.altKey && !ev.ctrlKey && ev.key === "]") {
+      ev.preventDefault();
+      cycleTab(1);
+      return false;
+    }
+    if (ev.altKey && !ev.ctrlKey && ev.key >= "1" && ev.key <= "9") {
+      const idx = Number(ev.key) - 1;
+      if (state.tabs[idx]) {
+        ev.preventDefault();
+        switchTab(state.tabs[idx].id);
+        return false;
+      }
+    }
+    return true;
+  });
+
+  pane.addEventListener("mouseup", () => {
+    if (!state.prefs.copyOnSelect) return;
+    setTimeout(() => {
+      if (term.hasSelection()) copySelection(tab);
+    }, 15);
+  });
+
+  pane.addEventListener("contextmenu", (ev) => {
+    ev.preventDefault();
+    if (state.prefs.rightClick === "paste") {
+      doPaste({}, tab);
+      return;
+    }
+    showContextMenu(ev.clientX, ev.clientY, tab);
+  });
+
+  term.onData((data) => {
+    if (tab.role === "ro") return;
+    if (tab.channel && tab.connected) {
+      tab.channel.send(data);
+    }
+  });
+
+  state.tabs.push(tab);
+  if (activate) {
+    switchTab(tab.id);
+  } else {
+    renderTabBar();
+  }
+  connectTab(tab);
+  persistTabs();
+  return tab;
+}
+
+function openNewAutoTab() {
+  return createTab({ sessionName: nextAutoSessionName(), role: "user", activate: true });
+}
+
+function openOrFocusSession(sessionName, role = "user") {
+  let safeName;
+  try {
+    safeName = validateSessionName(sessionName);
+  } catch {
+    showToast(state.t("invalidSession"));
+    return null;
+  }
+  const existing = state.tabs.find((t) => t.sessionName === safeName);
+  if (existing) {
+    switchTab(existing.id);
+    if (!existing.connected) connectTab(existing);
+    return existing;
+  }
+  return createTab({ sessionName: safeName, role, activate: true });
+}
+
+function switchTab(tabId) {
+  const target = state.tabs.find((t) => t.id === tabId);
+  if (!target) return;
+  for (const t of state.tabs) {
+    t.pane.classList.toggle("active", t.id === target.id);
+  }
+  state.activeTabId = target.id;
+  target.unread = false;
+  attachWebglTo(target);
+  syncActiveUI();
+  renderTabBar();
+  persistTabs();
+  fitAndResize(target);
+  target.term.focus();
+}
+
+function cycleTab(delta) {
+  if (state.tabs.length <= 1) return;
+  const idx = state.tabs.findIndex((t) => t.id === state.activeTabId);
+  const nextIdx = (idx + delta + state.tabs.length) % state.tabs.length;
+  switchTab(state.tabs[nextIdx].id);
+}
+
+function closeTab(tabId) {
+  const idx = state.tabs.findIndex((t) => t.id === tabId);
+  if (idx === -1) return;
+  const tab = state.tabs[idx];
+  // Closing a tab ONLY detaches its PTY channel; tmux session stays alive!
+  disconnectTab(tab);
+  if (state.webglOwnerId === tab.id) {
+    detachWebgl();
+  }
+  try { tab.term.dispose(); } catch {}
+  tab.pane.remove();
+  state.tabs.splice(idx, 1);
+
+  if (state.tabs.length === 0) {
+    state.activeTabId = null;
+    openNewAutoTab();
     return;
   }
-  if (state.channel && state.connected) {
-    state.channel.send(data);
+  if (state.activeTabId === tabId) {
+    const next = state.tabs[Math.min(idx, state.tabs.length - 1)];
+    switchTab(next.id);
+  } else {
+    renderTabBar();
+    syncActiveUI();
+    persistTabs();
   }
-});
+  if (state.backend === "tmux") {
+    showToast(state.t("detachTabHint"));
+  }
+}
 
-// --- Session List ---
+function renderTabBar() {
+  const strip = el("tab-strip");
+  while (strip.firstChild) strip.removeChild(strip.firstChild);
+
+  for (const tab of state.tabs) {
+    const btn = document.createElement("div");
+    btn.className = "dw-tab" + (tab.id === state.activeTabId ? " active" : "");
+    btn.setAttribute("role", "tab");
+    btn.setAttribute("aria-selected", tab.id === state.activeTabId ? "true" : "false");
+    btn.title = `${tab.sessionName} (${tab.role.toUpperCase()})`;
+
+    const dot = document.createElement("span");
+    dot.className = "dw-tab-dot " + (tab.connected ? "ok" : "err");
+    btn.appendChild(dot);
+
+    const lbl = document.createElement("span");
+    lbl.className = "dw-tab-label";
+    lbl.textContent = tab.sessionName;
+    btn.appendChild(lbl);
+
+    if (tab.unread) {
+      const u = document.createElement("span");
+      u.className = "dw-tab-unread";
+      btn.appendChild(u);
+    }
+
+    if (tab.role === "ro" || tab.role === "admin") {
+      const rBadge = document.createElement("span");
+      rBadge.className = `dw-tab-role ${tab.role}`;
+      rBadge.textContent = tab.role === "ro" ? "RO" : "ADM";
+      btn.appendChild(rBadge);
+    }
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "dw-tab-close";
+    closeBtn.title = state.t("closeTab");
+    closeBtn.textContent = "×";
+    closeBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      closeTab(tab.id);
+    });
+    btn.appendChild(closeBtn);
+
+    btn.addEventListener("click", () => switchTab(tab.id));
+    strip.appendChild(btn);
+  }
+  el("btn-new-tab").disabled = state.tabs.length >= MAX_TABS;
+}
+
+// --- Sync Active Tab UI ---
+function syncActiveUI() {
+  const tab = getActiveTab();
+  if (!tab) return;
+  const idx = state.tabs.findIndex((t) => t.id === tab.id) + 1;
+  el("active-session-label").textContent = tab.sessionName;
+  el("pill-session").textContent = tab.sessionName;
+  el("pill-tab-count").textContent = `${idx}/${state.tabs.length}`;
+  el("pill-role").textContent = tab.role.toUpperCase();
+
+  const dot = el("conn-dot");
+  dot.classList.toggle("ok", tab.connected);
+  dot.classList.toggle("err", !tab.connected);
+  dot.title = tab.connected ? state.t("connected") : state.t("disconnected");
+  el("banner-disconnect").classList.toggle("hidden", tab.connected);
+
+  const ro = tab.role === "ro";
+  el("banner-ro").classList.toggle("hidden", !ro);
+  el("banner-ro").textContent = state.t("roBanner");
+  el("btn-paste").disabled = ro;
+  el("btn-mouse-mode").disabled = ro || state.backend !== "tmux";
+  el("btn-split-h").disabled = ro || state.backend !== "tmux";
+  el("btn-split-v").disabled = ro || state.backend !== "tmux";
+  el("btn-new-win").disabled = ro || state.backend !== "tmux";
+  el("btn-create-session").disabled = false;
+
+  const roleSel = el("select-role");
+  roleSel.value = tab.role;
+  const adminOpt = roleSel.querySelector('option[value="admin"]');
+  if (adminOpt) {
+    adminOpt.disabled = !state.adminAllowed;
+    adminOpt.title = state.adminAllowed ? "" : state.t("adminUnavailable");
+  }
+}
+
+// --- Session Sidebar ---
 async function refreshSessions() {
   const listEl = el("session-list");
   while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
-  const rows = await listSessions(state.backend, state.role, state.adminAllowed);
+  const rows = await listSessions(state.backend, "user", state.adminAllowed);
   const seen = new Set(rows.map((r) => r.name));
-  if (!seen.has(state.activeSession) && state.backend !== "shell") {
-    rows.unshift({ name: state.activeSession, windows: 1, attached: state.connected, created: 0 });
+  for (const t of state.tabs) {
+    if (!seen.has(t.sessionName) && state.backend !== "shell") {
+      seen.add(t.sessionName);
+      rows.unshift({ name: t.sessionName, windows: 1, attached: t.connected, created: 0 });
+    }
   }
+  const active = getActiveTab();
   for (const s of rows) {
     const item = document.createElement("div");
-    item.className = "dw-session-item" + (s.name === state.activeSession ? " active" : "");
+    item.className = "dw-session-item" + (active && s.name === active.sessionName ? " active" : "");
     item.setAttribute("role", "listitem");
 
     const nameBtn = document.createElement("span");
     nameBtn.className = "dw-session-name";
     nameBtn.textContent = s.name;
-    nameBtn.addEventListener("click", () => {
-      if (s.name !== state.activeSession || !state.connected) {
-        connectSession(s.name);
-      }
-    });
+    nameBtn.addEventListener("click", () => openOrFocusSession(s.name, "user"));
 
     const meta = document.createElement("span");
     meta.className = "dw-session-meta";
@@ -562,7 +822,7 @@ async function refreshSessions() {
     item.appendChild(nameBtn);
     item.appendChild(meta);
 
-    if (state.backend === "tmux" && state.role !== "ro") {
+    if (state.backend === "tmux") {
       const killBtn = document.createElement("button");
       killBtn.type = "button";
       killBtn.className = "dw-session-kill";
@@ -577,11 +837,14 @@ async function refreshSessions() {
         });
         if (!conf.ok) return;
         try {
-          await killSession(s.name, state.role, state.adminAllowed);
-          if (s.name === state.activeSession) {
-            disconnectChannel();
-            setConnStatus(false);
+          await killSession(s.name, "user", state.adminAllowed);
+          for (const t of [...state.tabs]) {
+            if (t.sessionName === s.name) {
+              disconnectTab(t);
+            }
           }
+          renderTabBar();
+          syncActiveUI();
           refreshSessions();
         } catch (err) {
           showToast(String(err));
@@ -589,28 +852,29 @@ async function refreshSessions() {
       });
       item.appendChild(killBtn);
     }
-
     listEl.appendChild(item);
   }
 }
 
 async function runTmuxAction(fn) {
-  if (state.backend !== "tmux") return;
-  if (state.role === "ro") {
+  const tab = getActiveTab();
+  if (state.backend !== "tmux" || !tab) return;
+  if (tab.role === "ro") {
     showToast(state.t("pasteBlockedRo"));
     return;
   }
   try {
     await fn();
     refreshSessions();
-    term.focus();
+    tab.term.focus();
   } catch (err) {
     showToast(String(err && err.message ? err.message : err));
   }
 }
 
 async function toggleMouseMode() {
-  if (state.role === "ro") {
+  const tab = getActiveTab();
+  if (!tab || tab.role === "ro") {
     showToast(state.t("pasteBlockedRo"));
     return;
   }
@@ -618,9 +882,13 @@ async function toggleMouseMode() {
   savePrefs(state.prefs);
   updateMouseButton();
   if (state.backend === "tmux") {
-    await setMouseMode(state.activeSession, state.prefs.mouseOn, state.role, state.adminAllowed).catch(() => {});
+    for (const t of state.tabs) {
+      if (t.role !== "ro") {
+        setMouseMode(t.sessionName, state.prefs.mouseOn, t.role, state.adminAllowed).catch(() => {});
+      }
+    }
   }
-  term.focus();
+  tab.term.focus();
 }
 
 function updateMouseButton() {
@@ -633,33 +901,15 @@ function toggleRollup() {
   state.prefs.rolledUp = !state.prefs.rolledUp;
   savePrefs(state.prefs);
   applyLayoutState();
-  fitAndResize();
+  fitAndResize(getActiveTab());
 }
 
 function applyLayoutState() {
   const rolled = Boolean(state.prefs.rolledUp);
   el("dw-toolbar").classList.toggle("hidden", rolled);
+  el("dw-tabbar").classList.toggle("hidden", rolled);
   el("dw-rollup-pill").classList.toggle("hidden", !rolled);
   el("dw-sidebar").classList.toggle("collapsed", rolled || Boolean(state.prefs.sidebarCollapsed));
-}
-
-function applyRoleUI() {
-  const ro = state.role === "ro";
-  el("banner-ro").classList.toggle("hidden", !ro);
-  el("banner-ro").textContent = state.t("roBanner");
-  el("btn-paste").disabled = ro;
-  el("btn-mouse-mode").disabled = ro || state.backend !== "tmux";
-  el("btn-split-h").disabled = ro || state.backend !== "tmux";
-  el("btn-split-v").disabled = ro || state.backend !== "tmux";
-  el("btn-new-win").disabled = ro || state.backend !== "tmux";
-  el("btn-create-session").disabled = ro;
-  el("pill-role").textContent = state.role.toUpperCase();
-  el("select-role").value = state.role;
-  const adminOpt = el("select-role").querySelector('option[value="admin"]');
-  if (adminOpt) {
-    adminOpt.disabled = !state.adminAllowed;
-    adminOpt.title = state.adminAllowed ? "" : state.t("adminUnavailable");
-  }
 }
 
 function applyTranslations() {
@@ -667,6 +917,9 @@ function applyTranslations() {
   el("lbl-sessions").textContent = t("sessions");
   el("input-session-name").placeholder = t("sessionPlaceholder");
   el("btn-create-session").textContent = t("create");
+  el("btn-new-tab").title = `${t("newTab")} (Alt+T)`;
+  el("btn-pill-prev-tab").title = t("prevTab");
+  el("btn-pill-next-tab").title = t("nextTab");
   el("btn-copy-sel").textContent = t("copy");
   el("btn-paste").textContent = t("paste");
   el("btn-search-toggle").textContent = t("search");
@@ -701,7 +954,8 @@ function applyTranslations() {
   rcSel.querySelector('option[value="menu"]').textContent = t("rcMenu");
   rcSel.querySelector('option[value="paste"]').textContent = t("rcPaste");
   updateMouseButton();
-  applyRoleUI();
+  syncActiveUI();
+  renderTabBar();
 }
 
 function populateSelects() {
@@ -740,14 +994,17 @@ el("btn-toggle-sidebar").addEventListener("click", () => {
   state.prefs.sidebarCollapsed = !state.prefs.sidebarCollapsed;
   savePrefs(state.prefs);
   applyLayoutState();
-  setTimeout(fitAndResize, 180);
+  setTimeout(() => fitAndResize(getActiveTab()), 180);
 });
 el("btn-rollup").addEventListener("click", toggleRollup);
 el("btn-expand").addEventListener("click", toggleRollup);
+el("btn-new-tab").addEventListener("click", openNewAutoTab);
+el("btn-pill-prev-tab").addEventListener("click", () => cycleTab(-1));
+el("btn-pill-next-tab").addEventListener("click", () => cycleTab(1));
 el("btn-refresh-sessions").addEventListener("click", refreshSessions);
 el("btn-mouse-mode").addEventListener("click", toggleMouseMode);
-el("btn-copy-sel").addEventListener("click", copySelection);
-el("btn-paste").addEventListener("click", () => doPaste());
+el("btn-copy-sel").addEventListener("click", () => copySelection(getActiveTab()));
+el("btn-paste").addEventListener("click", () => doPaste({}, getActiveTab()));
 el("btn-search-toggle").addEventListener("click", () => {
   el("search-bar").classList.contains("hidden") ? openSearch() : closeSearch();
 });
@@ -758,11 +1015,23 @@ el("input-search").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter") doSearch(ev.shiftKey ? "prev" : "next");
   if (ev.key === "Escape") closeSearch();
 });
-el("btn-split-h").addEventListener("click", () => runTmuxAction(() => splitPane(state.activeSession, "h", state.role, state.adminAllowed)));
-el("btn-split-v").addEventListener("click", () => runTmuxAction(() => splitPane(state.activeSession, "v", state.role, state.adminAllowed)));
-el("btn-new-win").addEventListener("click", () => runTmuxAction(() => newWindow(state.activeSession, state.role, state.adminAllowed)));
-el("btn-export-log").addEventListener("click", exportScrollback);
-el("btn-reconnect").addEventListener("click", () => connectSession(state.activeSession));
+el("btn-split-h").addEventListener("click", () => {
+  const tab = getActiveTab();
+  if (tab) runTmuxAction(() => splitPane(tab.sessionName, "h", tab.role, state.adminAllowed));
+});
+el("btn-split-v").addEventListener("click", () => {
+  const tab = getActiveTab();
+  if (tab) runTmuxAction(() => splitPane(tab.sessionName, "v", tab.role, state.adminAllowed));
+});
+el("btn-new-win").addEventListener("click", () => {
+  const tab = getActiveTab();
+  if (tab) runTmuxAction(() => newWindow(tab.sessionName, tab.role, state.adminAllowed));
+});
+el("btn-export-log").addEventListener("click", () => exportScrollback(getActiveTab()));
+el("btn-reconnect").addEventListener("click", () => {
+  const tab = getActiveTab();
+  if (tab) connectTab(tab);
+});
 el("btn-copy-tmux-cmd").addEventListener("click", async () => {
   const ok = await copyText(el("banner-tmux-cmd").textContent || "");
   showToast(state.t(ok ? "copied" : "copyFailed"));
@@ -770,32 +1039,32 @@ el("btn-copy-tmux-cmd").addEventListener("click", async () => {
 
 el("form-new-session").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  if (state.role === "ro") {
-    showToast(state.t("pasteBlockedRo"));
-    return;
-  }
   const input = el("input-session-name");
   const raw = input.value.trim();
   if (!raw) return;
   try {
     const safe = validateSessionName(raw);
     input.value = "";
-    connectSession(safe);
+    openOrFocusSession(safe, "user");
   } catch {
     showToast(state.t("invalidSession"));
   }
 });
 
 el("select-role").addEventListener("change", (ev) => {
+  const tab = getActiveTab();
+  if (!tab) return;
   const next = ev.target.value;
   if (next === "admin" && !state.adminAllowed) {
-    ev.target.value = state.role;
+    ev.target.value = tab.role;
     showToast(state.t("adminUnavailable"));
     return;
   }
-  state.role = next;
-  applyRoleUI();
-  connectSession(state.activeSession);
+  tab.role = next;
+  syncActiveUI();
+  renderTabBar();
+  persistTabs();
+  connectTab(tab);
 });
 
 el("btn-settings").addEventListener("click", () => el("settings-drawer").classList.toggle("hidden"));
@@ -804,7 +1073,9 @@ el("btn-settings-close").addEventListener("click", () => el("settings-drawer").c
 el("select-theme").addEventListener("change", (ev) => {
   state.prefs.theme = ev.target.value;
   savePrefs(state.prefs);
-  applyTheme(state.prefs.theme, term);
+  applyTheme(state.prefs.theme, null);
+  const xtermTheme = (THEMES[state.prefs.theme] || THEMES["dimworks-dark"]).xterm;
+  for (const t of state.tabs) t.term.options.theme = xtermTheme;
 });
 el("select-lang").addEventListener("change", (ev) => {
   state.prefs.lang = ev.target.value;
@@ -818,32 +1089,34 @@ el("input-font-size").addEventListener("change", (ev) => {
   state.prefs.fontSize = v;
   ev.target.value = String(v);
   savePrefs(state.prefs);
-  term.options.fontSize = v;
-  fitAndResize();
+  for (const t of state.tabs) t.term.options.fontSize = v;
+  fitAndResize(getActiveTab());
 });
 el("select-font-family").addEventListener("change", (ev) => {
   state.prefs.fontFamily = ev.target.value;
   savePrefs(state.prefs);
-  term.options.fontFamily = ev.target.value;
-  fitAndResize();
+  for (const t of state.tabs) t.term.options.fontFamily = ev.target.value;
+  fitAndResize(getActiveTab());
 });
 el("select-cursor-style").addEventListener("change", (ev) => {
   state.prefs.cursorStyle = ev.target.value;
   savePrefs(state.prefs);
-  term.options.cursorStyle = ev.target.value;
+  for (const t of state.tabs) t.term.options.cursorStyle = ev.target.value;
 });
 el("chk-cursor-blink").addEventListener("change", (ev) => {
   state.prefs.cursorBlink = Boolean(ev.target.checked);
   savePrefs(state.prefs);
-  term.options.cursorBlink = state.prefs.cursorBlink;
+  for (const t of state.tabs) t.term.options.cursorBlink = state.prefs.cursorBlink;
 });
 el("select-scrollback").addEventListener("change", (ev) => {
   const v = Math.max(2000, Math.min(100000, Number(ev.target.value) || 25000));
   state.prefs.scrollback = v;
   savePrefs(state.prefs);
-  term.options.scrollback = v;
-  if (state.backend === "tmux" && state.role !== "ro") {
-    setHistoryLimit(state.activeSession, v, state.role, state.adminAllowed).catch(() => {});
+  for (const t of state.tabs) {
+    t.term.options.scrollback = v;
+    if (state.backend === "tmux" && t.role !== "ro") {
+      setHistoryLimit(t.sessionName, v, t.role, state.adminAllowed).catch(() => {});
+    }
   }
 });
 el("chk-copy-on-select").addEventListener("change", (ev) => {
@@ -857,31 +1130,42 @@ el("select-right-click").addEventListener("change", (ev) => {
 el("chk-webgl").addEventListener("change", (ev) => {
   state.prefs.webgl = Boolean(ev.target.checked);
   savePrefs(state.prefs);
-  setWebglEnabled(state.prefs.webgl);
-  fitAndResize();
+  attachWebglTo(getActiveTab());
+  fitAndResize(getActiveTab());
+});
+
+// --- Global Shortcut Fallback when focus is outside xterm ---
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "F11") {
+    ev.preventDefault();
+    toggleRollup();
+  }
 });
 
 // --- Bootstrap ---
 async function bootstrap() {
   populateSelects();
+  applyTheme(state.prefs.theme, null);
   applyTranslations();
   applyLayoutState();
 
-  // Cockpit admin permission listener
   if (typeof cockpit !== "undefined" && cockpit.permission) {
     const perm = cockpit.permission({ admin: true });
     const updatePerm = () => {
       state.adminAllowed = Boolean(perm.allowed);
-      if (state.role === "admin" && !state.adminAllowed) {
-        state.role = "user";
+      for (const t of state.tabs) {
+        if (t.role === "admin" && !state.adminAllowed) {
+          t.role = "user";
+        }
       }
-      applyRoleUI();
+      syncActiveUI();
+      renderTabBar();
     };
     perm.addEventListener("changed", updatePerm);
     updatePerm();
   }
 
-  state.backend = await detectBackend(state.role, state.adminAllowed);
+  state.backend = await detectBackend("user", state.adminAllowed);
   el("backend-badge").textContent = state.backend;
   el("pill-backend").textContent = state.backend;
 
@@ -890,13 +1174,25 @@ async function bootstrap() {
     node.classList.toggle("hidden", !isTmux);
   }
   if (!isTmux) {
-    state.distroHint = await detectDistroHint(state.role, state.adminAllowed);
+    state.distroHint = await detectDistroHint("user", state.adminAllowed);
     el("banner-tmux-cmd").textContent = state.distroHint;
     el("banner-tmux").classList.remove("hidden");
   }
 
-  applyRoleUI();
-  await connectSession(state.activeSession);
+  // Restore saved tabs (up to MAX_TABS)
+  const saved = Array.isArray(state.prefs.openTabs) && state.prefs.openTabs.length > 0
+    ? state.prefs.openTabs.slice(0, MAX_TABS)
+    : [{ sessionName: state.prefs.lastSession || "main", role: "user" }];
+  const desiredIdx = Math.max(0, Math.min(saved.length - 1, Number(state.prefs.activeTabIndex) || 0));
+
+  for (let i = 0; i < saved.length; i += 1) {
+    const entry = saved[i] || {};
+    createTab({
+      sessionName: entry.sessionName || `term-${i + 1}`,
+      role: entry.role || "user",
+      activate: i === desiredIdx,
+    });
+  }
 }
 
 bootstrap();

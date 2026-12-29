@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>cockpit-DW-terminal v1.0.0 — Persistent tmux/PTY WebGL Terminal for Linux Cockpit | Dim Works</title>
+  <title>cockpit-DW-terminal v1.1.0 — Multi-Tab Persistent tmux/PTY WebGL Terminal for Linux Cockpit | Dim Works</title>
   <meta name="description" content="Zero-CDN Rollup-bundled persistent tmux/PTY WebGL terminal plugin for Linux Cockpit (AlmaLinux, Rocky, RHEL, Fedora, Ubuntu, Debian, openSUSE, Arch). Smart mouse &amp; copy/paste, roll-up zen toolbar, RO/USER/ADMIN roles, 8 themes, 6 languages, OWASP Top 10 hardened.">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
   <meta name="author" content="Dim Works — Oliver Leuyim Angel">
   <link rel="canonical" href="https://leuyim.github.io/cockpit-DW-terminal/">
   <link rel="alternate" type="text/markdown" href="https://leuyim.github.io/cockpit-DW-terminal/llms.txt" title="cockpit-DW-terminal LLM Context">
-  <meta property="og:title" content="cockpit-DW-terminal v1.0.0 — Persistent tmux WebGL Terminal for Cockpit">
+  <meta property="og:title" content="cockpit-DW-terminal v1.1.0 — Multi-Tab Persistent tmux WebGL Terminal for Cockpit">
   <meta property="og:description" content="Persistent tmux sessions, smart mouse &amp; copy/paste, OSC 52, roll-up zen bar, RO/USER/ADMIN roles, 8 themes, 6 languages, zero-CDN Rollup bundle.">
   <meta property="og:url" content="https://leuyim.github.io/cockpit-DW-terminal/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="cockpit-DW-terminal by Dim Works">
   <meta property="og:image" content="https://leuyim.github.io/cockpit-DW-terminal/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="cockpit-DW-terminal v1.0.0 — Linux Cockpit tmux Terminal">
+  <meta name="twitter:title" content="cockpit-DW-terminal v1.1.0 — Linux Cockpit tmux Terminal">
   <meta name="twitter:description" content="Zero-CDN persistent tmux/PTY WebGL terminal plugin for AlmaLinux, Ubuntu, Debian, Fedora, and more. Built by Dim Works.">
   <meta name="twitter:image" content="https://leuyim.github.io/cockpit-DW-terminal/social-preview.png">
   <script type="application/ld+json">
@@ -27,7 +27,7 @@
         "@type": ["SoftwareApplication", "SoftwareSourceCode"],
         "@id": "https://leuyim.github.io/cockpit-DW-terminal/#software",
         "name": "cockpit-DW-terminal",
-        "softwareVersion": "1.0.0",
+        "softwareVersion": "1.1.0",
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "Linux (AlmaLinux, Rocky Linux, RHEL, Fedora, Ubuntu, Debian, openSUSE, Arch)",
         "url": "https://leuyim.github.io/cockpit-DW-terminal/",
@@ -49,6 +49,7 @@
           }
         },
         "featureList": [
+          "Up to 16 concurrent multi-tab PTY terminals with per-tab roles and single-active-WebGL pooling",
           "Persistent tmux/screen/PTY sessions that survive disconnects and reloads",
           "Zero-CDN Rollup-bundled xterm.js v5 with WebGL renderer (Canvas fallback)",
           "Smart Ctrl+C, Copy-on-Select, Right-Click toggle, OSC 52, and multi-line paste guard",
@@ -143,7 +144,7 @@
 <body>
   <header>
     <div class="wrap nav">
-      <a class="brand" href="https://leuyim.github.io/cockpit-DW-terminal/">cockpit-<span>DW-terminal</span> v1.0.0</a>
+      <a class="brand" href="https://leuyim.github.io/cockpit-DW-terminal/">cockpit-<span>DW-terminal</span> v1.1.0</a>
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="#features">Features</a>
         <a href="#install">Install</a>
@@ -158,7 +159,7 @@
   <main class="wrap">
     <section class="hero" style="border-top:0;">
       <div class="badges">
-        <span class="badge ok">v1.0.0 Latest</span>
+        <span class="badge ok">v1.1.0 Latest</span>
         <span class="badge">Cockpit 180–362+</span>
         <span class="badge">Rollup Zero-CDN</span>
         <span class="badge">WebGL + tmux</span>
@@ -182,10 +183,11 @@
       <h2>Feature Matrix</h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Area</th><th>cockpit-DW-terminal v1.0.0</th></tr></thead>
+          <thead><tr><th>Area</th><th>cockpit-DW-terminal v1.1.0</th></tr></thead>
           <tbody>
+            <tr><td><strong>Multi-Tab</strong></td><td>Up to 16 live tabs (<code>Alt+T</code>/<code>Alt+W</code>/<code>Alt+1..9</code>), per-tab roles, unread badges, single-active-WebGL pool, detach-on-close</td></tr>
             <tr><td><strong>Persistence</strong></td><td><code>tmux</code> sessions (fallback <code>screen</code> / login shell) surviving browser closes &amp; disconnects</td></tr>
-            <tr><td><strong>Performance</strong></td><td>Rollup single minified bundle (<code>436 KB</code>), WebGL <code>xterm.js</code> v5 (Canvas fallback), zero CDN</td></tr>
+            <tr><td><strong>Performance</strong></td><td>Rollup single minified bundle (<code>443 KB</code>), WebGL <code>xterm.js</code> v5 (Canvas fallback), zero CDN</td></tr>
             <tr><td><strong>Roll-Up &amp; Scrollback</strong></td><td>Floating zen pill (<code>F11</code>), collapsible sidebar, up to 50,000 lines, inline search &amp; <code>.log</code> export</td></tr>
             <tr><td><strong>Mouse &amp; Copy/Paste</strong></td><td>Smart <code>Ctrl+C</code>, Copy-on-Select, Right-Click toggle, Mouse mode switch, OSC 52, HTTP fallback, multi-line guard</td></tr>
             <tr><td><strong>Roles &amp; Security</strong></td><td><code>RO</code> (hard lock + <code>attach -r</code>) / <code>USER</code> / <code>ADMIN</code>, zero <code>sh -c</code>, strict CSP, OWASP Top 10</td></tr>
@@ -217,7 +219,7 @@ cd cockpit-DW-terminal
 
     <section>
       <h2>Resumen en Espa&ntilde;ol</h2>
-      <div class="es-box"><strong>cockpit-DW-terminal v1.0.0</strong> es una terminal CLI persistente (<code>tmux</code>/PTY) con WebGL para <strong>Linux Cockpit</strong> (AlmaLinux, Rocky, RHEL, Fedora, Ubuntu, Debian, openSUSE y Arch), desarrollada por <a href="https://www.dimworks.org">Dim Works</a> bajo licencia MIT. Bundle <strong>Rollup zero-CDN</strong>, modo <em>roll-up</em> (<code>F11</code>), scrollback de 50,000 l&iacute;neas, roles <code>RO/USER/ADMIN</code>, 8 temas, 6 idiomas y copiar/pegar inteligente con mouse y OSC 52.</div>
+      <div class="es-box"><strong>cockpit-DW-terminal v1.1.0</strong> es una terminal CLI persistente multisesión con pestañas para <strong>Linux Cockpit</strong> (AlmaLinux, Rocky, RHEL, Fedora, Ubuntu, Debian, openSUSE y Arch), desarrollada por <a href="https://www.dimworks.org">Dim Works</a> bajo licencia MIT. Bundle <strong>Rollup zero-CDN</strong>, modo <em>roll-up</em> (<code>F11</code>), scrollback de 50,000 l&iacute;neas, roles <code>RO/USER/ADMIN</code>, 8 temas, 6 idiomas y copiar/pegar inteligente con mouse y OSC 52.</div>
     </section>
   </main>
 

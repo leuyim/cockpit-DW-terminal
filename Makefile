@@ -1,6 +1,6 @@
 .PHONY: build install install-system uninstall uninstall-system test packages
 
-VERSION ?= 1.0.0
+VERSION ?= 1.1.0
 
 build:
 	npm run build

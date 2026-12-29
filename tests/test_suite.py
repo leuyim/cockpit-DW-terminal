@@ -21,7 +21,7 @@ class TestCockpitDWTerminal(unittest.TestCase):
     def test_manifest_schema_and_strict_csp(self) -> None:
         manifest = json.loads((PLUGIN / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["name"], "dw-terminal")
-        self.assertEqual(manifest["version"], "1.0.0")
+        self.assertEqual(manifest["version"], "1.1.0")
         self.assertGreaterEqual(int(manifest["requires"]["cockpit"]), 180)
         csp = manifest["content-security-policy"]
         self.assertIn("default-src 'self'", csp)
@@ -44,6 +44,10 @@ class TestCockpitDWTerminal(unittest.TestCase):
         self.assertIn("dist/dw-terminal.min.js", html)
         self.assertIn("dist/xterm.css", html)
         self.assertIn("../base1/cockpit.js", html)
+        self.assertIn('id="dw-tabbar"', html)
+        self.assertIn('id="btn-new-tab"', html)
+        self.assertIn('id="btn-pill-prev-tab"', html)
+        self.assertIn('id="btn-pill-next-tab"', html)
 
     def test_rollup_bundle_contents_and_hygiene(self) -> None:
         bundle = PLUGIN / "dist" / "dw-terminal.min.js"
@@ -63,7 +67,20 @@ class TestCockpitDWTerminal(unittest.TestCase):
             "matrix-hc",
         ):
             self.assertIn(theme_id, js, f"Missing theme {theme_id}")
-        for marker in ("Read-Only", "Solo lectura", "Somente leitura", "Lecture seule", "Nur lesen", "Sola lettura"):
+        for marker in (
+            "Read-Only",
+            "Solo lectura",
+            "Somente leitura",
+            "Lecture seule",
+            "Nur lesen",
+            "Sola lettura",
+            "New tab",
+            "Nueva pestaña",
+            "Nova aba",
+            "Nouvel onglet",
+            "Neuer Tab",
+            "Nuova scheda",
+        ):
             self.assertIn(marker, js, f"Missing i18n marker {marker}")
         # Verify zero sh -c or eval in our authored source files
         for p in sorted(SRC.glob("*.js")):

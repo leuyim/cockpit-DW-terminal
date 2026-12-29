@@ -56,7 +56,15 @@
         </div>
       </header>
 
+      <div id="dw-tabbar" class="dw-tabbar" role="tablist" aria-label="Open terminals">
+        <div id="tab-strip" class="dw-tab-strip"></div>
+        <button id="btn-new-tab" class="dw-tab-add" type="button" title="New tab (Alt+T)">+</button>
+      </div>
+
       <div id="dw-rollup-pill" class="dw-rollup-pill hidden">
+        <button id="btn-pill-prev-tab" class="dw-icon-btn" type="button" title="Previous tab">&#x25c0;</button>
+        <span id="pill-tab-count" class="dw-pill">1/1</span>
+        <button id="btn-pill-next-tab" class="dw-icon-btn" type="button" title="Next tab">&#x25b6;</button>
         <span id="pill-session">main</span>
         <span id="pill-role" class="dw-pill">USER</span>
         <span id="pill-backend" class="dw-pill">tmux</span>
