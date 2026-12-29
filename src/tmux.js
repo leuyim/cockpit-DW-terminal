@@ -17,9 +17,11 @@ export function validateSessionName(name) {
   return trimmed;
 }
 
+const PATH_TRAVERSAL_RE = /(?:^|\/)\.\.(?:\/|$)/;
+
 export function validateSafePath(p) {
   const s = String(p || "");
-  if (!s || s.length > 512 || !s.startsWith("/") || CTRL_CHAR_RE.test(s)) {
+  if (!s || s.length > 512 || !s.startsWith("/") || CTRL_CHAR_RE.test(s) || PATH_TRAVERSAL_RE.test(s)) {
     return null;
   }
   return s;
@@ -67,7 +69,7 @@ export async function detectBackend(role = "user", adminAllowed = false) {
 export async function detectFallbackShell(role = "user", adminAllowed = false) {
   for (const cand of ["bash", "zsh"]) {
     try {
-      await execArgv(["/usr/bin/env", cand, "-c", "exit 0"], role, adminAllowed);
+      await execArgv(["/usr/bin/env", cand, "--version"], role, adminAllowed);
       return ["/usr/bin/env", cand, "-l"];
     } catch {
       // try next shell

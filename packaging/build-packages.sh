@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-VERSION="${1:-1.2.0}"
+VERSION="${1:-1.2.1}"
 VERSION="${VERSION#v}"
 case "$VERSION" in
   ""|*[!0-9A-Za-z._+-]*)

@@ -61,6 +61,10 @@ remove_boot_units() {
 
 if [ "$UNINSTALL" -eq 1 ]; then
   remove_boot_units
+  case "$TARGET_DIR" in
+    */cockpit/dw-terminal) ;;
+    *) echo "Refusing unsafe target path: $TARGET_DIR" >&2; exit 1 ;;
+  esac
   if [ -d "$TARGET_DIR" ]; then
     rm -rf "$TARGET_DIR"
     echo "Uninstalled: $TARGET_DIR"
@@ -107,6 +111,7 @@ After=network.target
 
 [Service]
 Type=oneshot
+UMask=0077
 ExecStart=/usr/bin/env python3 "$RESURRECT_BIN" --restore
 RemainAfterExit=yes
 
@@ -119,6 +124,8 @@ Description=Save cockpit-DW-terminal tmux snapshot for server-reboot recovery
 
 [Service]
 Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
 ExecStart=/usr/bin/env python3 "$RESURRECT_BIN" --save
 EOF
     cat > "$SYSTEMD_USER_DIR/dw-terminal-snapshot.timer" <<EOF

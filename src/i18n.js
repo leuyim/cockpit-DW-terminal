@@ -92,6 +92,8 @@ export const LOCALES = {
     resurrectNow: "Restore",
     resurrectedToast: "Restored saved sessions",
     prevCommandsHint: "Previous commands (not auto-run for safety):",
+    developedBy: "Developed by Dim Works",
+    pasteTooLarge: "Paste exceeds 1 MiB safety limit",
   },
   es: {
     title: "DW Terminal",
@@ -182,6 +184,8 @@ export const LOCALES = {
     resurrectNow: "Restaurar",
     resurrectedToast: "Sesiones guardadas restauradas",
     prevCommandsHint: "Comandos previos (no auto-ejecutados por seguridad):",
+    developedBy: "Desarrollado por Dim Works",
+    pasteTooLarge: "El pegado supera el límite seguro de 1 MiB",
   },
   pt: {
     title: "DW Terminal",
@@ -272,6 +276,8 @@ export const LOCALES = {
     resurrectNow: "Restaurar",
     resurrectedToast: "Sessões salvas restauradas",
     prevCommandsHint: "Comandos anteriores (não executados automaticamente):",
+    developedBy: "Desenvolvido por Dim Works",
+    pasteTooLarge: "Colagem excede o limite seguro de 1 MiB",
   },
   fr: {
     title: "DW Terminal",
@@ -362,6 +368,8 @@ export const LOCALES = {
     resurrectNow: "Restaurer",
     resurrectedToast: "Sessions sauvegardées restaurées",
     prevCommandsHint: "Commandes précédentes (non relancées par sécurité) :",
+    developedBy: "Développé par Dim Works",
+    pasteTooLarge: "Le collage dépasse la limite sûre de 1 Mio",
   },
   de: {
     title: "DW Terminal",
@@ -452,6 +460,8 @@ export const LOCALES = {
     resurrectNow: "Wiederherstellen",
     resurrectedToast: "Sitzungen wiederhergestellt",
     prevCommandsHint: "Vorherige Befehle (aus Sicherheit nicht gestartet):",
+    developedBy: "Entwickelt von Dim Works",
+    pasteTooLarge: "Einfügen überschreitet das 1-MiB-Limit",
   },
   it: {
     title: "DW Terminal",
@@ -542,6 +552,8 @@ export const LOCALES = {
     resurrectNow: "Ripristina",
     resurrectedToast: "Sessioni salvate ripristinate",
     prevCommandsHint: "Comandi precedenti (non eseguiti per sicurezza):",
+    developedBy: "Sviluppato da Dim Works",
+    pasteTooLarge: "Incolla supera il limite sicuro di 1 MiB",
   },
 };
 
@@ -554,15 +566,17 @@ export const LANGUAGE_LABELS = {
   it: "Italiano",
 };
 
+const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+
 export function detectLanguage() {
   const saved = safeGetStorage("dw_term_lang");
-  if (saved && LOCALES[saved]) return saved;
+  if (saved && hasOwn(LOCALES, saved)) return saved;
   const raw =
     (typeof cockpit !== "undefined" && cockpit.language) ||
     (typeof navigator !== "undefined" && navigator.language) ||
     "en";
   const code = String(raw).toLowerCase().slice(0, 2);
-  return LOCALES[code] ? code : "en";
+  return hasOwn(LOCALES, code) ? code : "en";
 }
 
 function safeGetStorage(key) {
@@ -574,6 +588,6 @@ function safeGetStorage(key) {
 }
 
 export function makeTranslator(lang) {
-  const dict = LOCALES[lang] || LOCALES.en;
-  return (key) => dict[key] || LOCALES.en[key] || key;
+  const dict = hasOwn(LOCALES, lang) ? LOCALES[lang] : LOCALES.en;
+  return (key) => (hasOwn(dict, key) ? dict[key] : hasOwn(LOCALES.en, key) ? LOCALES.en[key] : key);
 }

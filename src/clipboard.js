@@ -9,7 +9,10 @@ const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 export function isSafeWebUrl(uri) {
   try {
     const u = new URL(String(uri || ""));
-    return u.protocol === "http:" || u.protocol === "https:";
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    // OWASP A03/A04: reject credential-bearing phishing URLs (https://trusted@evil.com)
+    if (u.username || u.password) return false;
+    return true;
   } catch {
     return false;
   }
@@ -81,6 +84,8 @@ export function attachOsc52Handler(term, onCopied) {
   term.parser.registerOscHandler(52, (data) => {
     const idx = data.indexOf(";");
     if (idx === -1) return true;
+    const target = data.slice(0, idx);
+    if (!/^[cps0-7]*$/.test(target)) return true;
     const payload = data.slice(idx + 1);
     if (!payload || payload === "?") return true;
     const decoded = decodeBase64Utf8(payload);

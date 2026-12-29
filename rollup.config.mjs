@@ -9,7 +9,7 @@ export default {
     format: "iife",
     name: "CockpitDWTerminal",
     sourcemap: false,
-    intro: "/* cockpit-DW-terminal v1.2.0 | MIT License | Dim Works (https://www.dimworks.org) */",
+    intro: "/* cockpit-DW-terminal v1.2.1 | MIT License | Developed by Dim Works (https://www.dimworks.org) */",
   },
   plugins: [
     resolve({ browser: true, preferBuiltins: false }),

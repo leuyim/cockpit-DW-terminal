@@ -18,6 +18,30 @@ import {
 const SNAPSHOT_MIRROR_KEY = "dw_terminal_snapshot_mirror_v1";
 const MAX_SNAPSHOT_BYTES = 512 * 1024; // 512 KiB strict cap
 const MAX_SCROLLBACK_PER_SESSION = 32 * 1024; // 32 KiB per session preview
+const PATH_TRAVERSAL_RE = /(?:^|\/)\.\.(?:\/|$)/;
+const FORBIDDEN_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const SECRET_PATTERNS = [
+  [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, "[REDACTED_PRIVATE_KEY]"],
+  [/(Authorization\s*:\s*(?:Bearer|Basic)\s+)\S+/gi, "$1[REDACTED]"],
+  [/\bghp_[A-Za-z0-9]{20,}\b/g, "[REDACTED_GH_TOKEN]"],
+  [/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, "[REDACTED_GH_PAT]"],
+  [/\bsk-[A-Za-z0-9_-]{20,}\b/g, "[REDACTED_API_KEY]"],
+  [/\bAKIA[0-9A-Z]{16}\b/g, "[REDACTED_AWS_KEY]"],
+  [/(\b(?:password|passwd|secret|api_key|apikey|access_token|auth_token|aws_secret_access_key)\s*[:=]\s*['"]?)[^\s'"`]{4,}/gi, "$1[REDACTED]"],
+];
+
+export function redactSecrets(text) {
+  let out = String(text || "");
+  for (const [re, repl] of SECRET_PATTERNS) {
+    out = out.replace(re, repl);
+  }
+  return out;
+}
+
+export function safeJsonParse(raw) {
+  return JSON.parse(String(raw), (key, value) => (FORBIDDEN_JSON_KEYS.has(key) ? undefined : value));
+}
 
 export async function readBootId() {
   try {
@@ -34,7 +58,7 @@ export async function getSnapshotPath() {
   try {
     const user = await cockpit.user();
     const home = user && typeof user.home === "string" ? user.home.trim() : "";
-    if (!home || !home.startsWith("/") || /[\x00-\x1f\x7f]/.test(home)) return null;
+    if (!home || !home.startsWith("/") || /[\x00-\x1f\x7f]/.test(home) || PATH_TRAVERSAL_RE.test(home)) return null;
     const dir = `${home}/.local/share/cockpit-dw-terminal`;
     return { dir, file: `${dir}/snapshot.json` };
   } catch {
@@ -83,7 +107,7 @@ export async function captureSnapshot({ backend, tabs = [], adminAllowed = false
     for (const s of sessions.slice(0, 16)) {
       try {
         const cap = await captureScrollback(s.name, scrollbackLines, "user", adminAllowed);
-        scrollbackBySession[s.name] = trimUtf8Tail(cap, MAX_SCROLLBACK_PER_SESSION);
+        scrollbackBySession[s.name] = trimUtf8Tail(redactSecrets(cap), MAX_SCROLLBACK_PER_SESSION);
       } catch {
         scrollbackBySession[s.name] = "";
       }
@@ -132,13 +156,13 @@ export async function saveSnapshot(snapshot) {
   const paths = await getSnapshotPath();
   if (!paths) return false;
   try {
-    await cockpit.spawn(["/usr/bin/env", "mkdir", "-p", "-m", "0700", paths.dir], { err: "ignore" });
+    await cockpit.spawn(["/usr/bin/env", "mkdir", "-p", "-m", "0700", "--", paths.dir], { err: "ignore" });
     // Enforce 0700 even if directory already existed (OWASP A01/A05)
-    await cockpit.spawn(["/usr/bin/env", "chmod", "700", paths.dir], { err: "ignore" }).catch(() => {});
+    await cockpit.spawn(["/usr/bin/env", "chmod", "700", "--", paths.dir], { err: "ignore" }).catch(() => {});
     const f = cockpit.file(paths.file, { superuser: false });
     await f.replace(JSON.stringify(snapshot));
     f.close();
-    await cockpit.spawn(["/usr/bin/env", "chmod", "600", paths.file], { err: "ignore" }).catch(() => {});
+    await cockpit.spawn(["/usr/bin/env", "chmod", "600", "--", paths.file], { err: "ignore" }).catch(() => {});
     return true;
   } catch {
     return false;
@@ -153,8 +177,8 @@ export async function loadSnapshot() {
       const raw = await f.read();
       f.close();
       if (raw && utf8ByteLength(raw) <= MAX_SNAPSHOT_BYTES * 2) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === "object" && Array.isArray(parsed.sessions)) {
+        const parsed = safeJsonParse(raw);
+        if (parsed && typeof parsed === "object" && parsed.version === 1 && Array.isArray(parsed.sessions)) {
           return parsed;
         }
       }
@@ -165,8 +189,8 @@ export async function loadSnapshot() {
   try {
     const raw = window.localStorage.getItem(SNAPSHOT_MIRROR_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && Array.isArray(parsed.sessions)) {
+    const parsed = safeJsonParse(raw);
+    if (parsed && typeof parsed === "object" && parsed.version === 1 && Array.isArray(parsed.sessions)) {
       return parsed;
     }
   } catch {

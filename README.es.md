@@ -2,7 +2,7 @@
 
 # cockpit-DW-terminal
 
-**Terminal CLI persistente (`tmux`/PTY) con WebGL para [Linux Cockpit](https://cockpit-project.org/) — hecho por [Dim Works](https://www.dimworks.org).**
+**Terminal CLI persistente (`tmux`/PTY) con WebGL para [Linux Cockpit](https://cockpit-project.org/) — desarrollado por [Dim Works](https://www.dimworks.org).**
 
 [![CI](https://github.com/leuyim/cockpit-DW-terminal/actions/workflows/test.yml/badge.svg)](https://github.com/leuyim/cockpit-DW-terminal/actions/workflows/test.yml)
 [![Release](https://img.shields.io/github/v/release/leuyim/cockpit-DW-terminal?sort=semver)](https://github.com/leuyim/cockpit-DW-terminal/releases)
@@ -23,11 +23,11 @@
 
 ## Características Principales
 
-- **Persistencia tras reinicio del servidor (`v1.2.0`):** detección automática de reinicio mediante `/proc/sys/kernel/random/boot_id` e instantáneas atómicas `0600` (`~/.local/share/cockpit-dw-terminal/snapshot.json` + espejo `localStorage`, tope 512 KiB) que restauran sesiones `tmux`, ventanas, divisiones exactas por `window_id`, carpetas de trabajo verificadas y vistas previas sanitizadas. Incluye soporte opcional `--enable-boot-persist` (`systemd --user`). **Seguro (OWASP A04):** nunca auto-ejecuta comandos previos.
+- **Persistencia tras reinicio del servidor (`v1.2.1`):** detección automática de reinicio mediante `/proc/sys/kernel/random/boot_id` e instantáneas atómicas `0600` (`~/.local/share/cockpit-dw-terminal/snapshot.json` + espejo `localStorage`, tope 512 KiB) que restauran sesiones `tmux`, ventanas, divisiones exactas por `window_id`, carpetas verificadas y vistas previas **sin secretos (redactadas) y sanitizadas**. Incluye soporte opcional `--enable-boot-persist` (`systemd --user` con `UMask=0077`). **Seguro (OWASP A04):** nunca auto-ejecuta comandos previos.
 - **Multiterminal por pestañas:** hasta **16 pestañas PTY activas en paralelo**, roles independientes por pestaña (`RO`/`USER`/`ADMIN`), punto azul de actividad no leída, **pool de 1 solo contexto WebGL activo** (sin agotar GPU), restauración automática al recargar y selector `< / >` en modo Roll-Up (`Alt+T` nueva, `Alt+W` desconectar sin matar `tmux`, `Alt+1..9` ir directo, `Alt+[`/`]` cambiar).
 - **Sesiones persistentes tipo `tmux` (no se cierran):** conectadas por PTY nativo de `cockpit-bridge` (fallback automático a `screen` o shell) con reconexión automática acotada (`1.5s`, `3s`, `6s`). Si cierras la pestaña o se corta el internet, tus procesos y paneles siguen vivos.
 - **Roll-Up / Zen Mode + Scrollback largo:** enrolla la barra y el panel lateral en una píldora flotante compacta (`F11`). Historial persistente de hasta **100,000 líneas**, búsqueda en vivo (`Ctrl+F`) y exportación `.log`.
-- **Bundle Rollup ultra liviano (zero-CDN, `461 KB`):** `xterm.js` v5 + `WebGL` (fallback automático a Canvas) + `Fit` + `Search` + `WebLinks` (`http`/`https` únicamente). Cero Node.js requerido en servidores destino.
+- **Bundle Rollup ultra liviano (zero-CDN, `463 KB`):** `xterm.js` v5 + `WebGL` (fallback automático a Canvas) + `Fit` + `Search` + `WebLinks` (`http`/`https` sin credenciales). Cero Node.js requerido en servidores destino.
 - **Mouse + Copiar/Pegar sin peleas:**
   - **`Ctrl+C` inteligente:** copia si hay selección; si no, envía `SIGINT`.
   - **Copiar al seleccionar** (estilo PuTTY) y **clic derecho configurable** (menú contextual o pegado directo).
@@ -39,7 +39,7 @@
   - `ADMIN (sudo)`: habilitado solo si la sesión de Cockpit tiene privilegios administrativos.
 - **8 temas TrueColor y 6 idiomas con 100% paridad de claves (`EN`/`ES`/`PT`/`FR`/`DE`/`IT`)** guardados por usuario.
 - **Multi-distro (Cockpit `180`–`362+`):** AlmaLinux, Rocky Linux, RHEL, Fedora, Ubuntu, Debian, openSUSE y Arch Linux.
-- **Endurecido en 15 ciclos y OWASP Top 10:** cero `sh -c`, cero `shell=True` (auditado por AST), arreglos `argv` estrictos, validación regex, rechazo de symlinks en snapshots, sanitización ANSI de vistas previas y CSP estricta. Ver [SECURITY.md](SECURITY.md).
+- **Endurecido con 15 ciclos OWASP Top 10 (`npm audit`: 0 vulnerabilidades):** cero `sh -c`, cero `shell=True` (auditado por AST), cero SSRF, `O_NOFOLLOW` + validación de propietario/permisos, redacción de secretos, protección contra `\r`, escape bracketed-paste, ReDoS y prototype pollution, y CSP estricta (`frame-src`/`media-src`/`worker-src 'none'`). Ver [SECURITY.md](SECURITY.md).
 
 ## Instalación Rápida
 

@@ -26,12 +26,23 @@ import {
   captureSnapshot,
   saveSnapshot,
   detectAndResurrectAfterReboot,
+  safeJsonParse,
 } from "./persistence.js";
 
 const STORAGE_KEY = "dw_terminal_prefs_v1";
 const MAX_TABS = 16;
+const MAX_PASTE_BYTES = 1024 * 1024; // 1 MiB safety cap
+const MAX_SEARCH_LEN = 256;
 const RECONNECT_DELAYS_MS = [1500, 3000, 6000];
 const AUTO_SNAPSHOT_MS = 30000;
+const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+const UNSAFE_REGEX_RE = /(\([^)]*[+*][^)]*\))[+*?{]|[+*]{2,}/;
+
+function formatSafeError(err) {
+  return String(err && err.message ? err.message : err || "")
+    .replace(/[\x00-\x1f\x7f]/g, " ")
+    .slice(0, 160);
+}
 
 const SCROLLBACK_PRESETS = [5000, 10000, 25000, 50000, 100000];
 const ESC_SEQ_RE = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][A-B0-2]|.)/g;
@@ -85,7 +96,7 @@ const DEFAULT_PREFS = {
 function sanitizePrefs(raw) {
   const base = { ...DEFAULT_PREFS };
   if (!raw || typeof raw !== "object") return base;
-  base.theme = THEMES[raw.theme] ? raw.theme : base.theme;
+  base.theme = hasOwn(THEMES, raw.theme) ? raw.theme : base.theme;
   base.fontSize = Math.max(11, Math.min(24, Number(raw.fontSize) || 14));
   base.fontFamily = VALID_FONTS.has(raw.fontFamily) ? raw.fontFamily : base.fontFamily;
   base.cursorStyle = VALID_CURSORS.has(raw.cursorStyle) ? raw.cursorStyle : base.cursorStyle;
@@ -97,7 +108,7 @@ function sanitizePrefs(raw) {
   base.webgl = raw.webgl === undefined ? true : Boolean(raw.webgl);
   base.sidebarCollapsed = Boolean(raw.sidebarCollapsed);
   base.rolledUp = Boolean(raw.rolledUp);
-  base.lang = LOCALES[raw.lang] ? raw.lang : detectLanguage();
+  base.lang = hasOwn(LOCALES, raw.lang) ? raw.lang : detectLanguage();
   base.lastSession = safeSessionName(raw.lastSession, "main");
   if (Array.isArray(raw.openTabs) && raw.openTabs.length > 0) {
     const clean = [];
@@ -121,7 +132,7 @@ function loadPrefs() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return sanitizePrefs(null);
-    return sanitizePrefs(JSON.parse(raw));
+    return sanitizePrefs(safeJsonParse(raw));
   } catch {
     return sanitizePrefs(null);
   }
@@ -151,6 +162,7 @@ const state = {
   toastTimer: null,
   snapshotTimer: null,
   snapshotBusy: false,
+  activeModalCleanup: null,
   refreshSeq: 0,
   rebootInfo: null,
   t: makeTranslator("en"),
@@ -194,6 +206,9 @@ function showToast(msg) {
 }
 
 function openModal({ title, body, textarea = false, initialValue = "", confirmLabel }) {
+  if (typeof state.activeModalCleanup === "function") {
+    state.activeModalCleanup({ ok: false, value: "" });
+  }
   return new Promise((resolve) => {
     const overlay = el("modal-overlay");
     const ta = el("modal-textarea");
@@ -212,6 +227,7 @@ function openModal({ title, body, textarea = false, initialValue = "", confirmLa
     }
     overlay.classList.remove("hidden");
     const cleanup = (result) => {
+      if (state.activeModalCleanup === cleanup) state.activeModalCleanup = null;
       overlay.classList.add("hidden");
       btnOk.removeEventListener("click", onOk);
       btnCancel.removeEventListener("click", onCancel);
@@ -219,6 +235,7 @@ function openModal({ title, body, textarea = false, initialValue = "", confirmLa
       document.removeEventListener("keydown", onKey);
       resolve(result);
     };
+    state.activeModalCleanup = cleanup;
     const onOk = () => cleanup(textarea ? { ok: true, value: ta.value } : { ok: true });
     const onCancel = () => cleanup({ ok: false, value: "" });
     const onBackdrop = (ev) => {
@@ -243,7 +260,8 @@ function openModal({ title, body, textarea = false, initialValue = "", confirmLa
 // --- Reboot Snapshot Helper ---
 async function triggerSnapshot({ manual = false } = {}) {
   if (state.backend !== "tmux" || state.snapshotBusy) return false;
-  if (!state.tabs.some((t) => t.connected)) return false;
+  // OWASP A01: never write snapshots when only Read-Only tabs are connected
+  if (!state.tabs.some((t) => t.connected && t.role !== "ro")) return false;
   state.snapshotBusy = true;
   try {
     const snap = await captureSnapshot({
@@ -340,11 +358,22 @@ async function doPaste({ stripNewlines = false } = {}, tab = getActiveTab()) {
     if (!res.ok || !res.value) return;
     clip = { ok: true, text: res.value };
   }
-  let text = String(clip.text || "");
+  let text = String(clip.text || "").replace(/\x00/g, "");
   if (!text) return;
+  try {
+    if (new TextEncoder().encode(text).length > MAX_PASTE_BYTES) {
+      showToast(state.t("pasteTooLarge"));
+      return;
+    }
+  } catch {
+    if (text.length > MAX_PASTE_BYTES) {
+      showToast(state.t("pasteTooLarge"));
+      return;
+    }
+  }
   if (stripNewlines) {
-    text = text.replace(/\r?\n/g, " ").trimEnd();
-  } else if (/\r?\n/.test(text.trimEnd())) {
+    text = text.replace(/[\r\n]+/g, " ").trimEnd();
+  } else if (/[\r\n]/.test(text.replace(/[\r\n]+$/, ""))) {
     const conf = await openModal({
       title: state.t("pasteConfirmTitle"),
       body: `${state.t("pasteConfirmBody")} ${state.t("pasteSafeHint")}`,
@@ -353,8 +382,8 @@ async function doPaste({ stripNewlines = false } = {}, tab = getActiveTab()) {
     if (!conf.ok) return;
   }
   if (tab.term.modes && tab.term.modes.bracketedPasteMode) {
-    // OWASP A03: strip embedded bracketed-paste terminator sequences before wrapping
-    const safePaste = text.replace(/\x1b\[20[01]~/g, "");
+    // OWASP A03: strip embedded bracketed-paste CSI and C1 terminators before wrapping
+    const safePaste = text.replace(/(?:\x1b\[|\x9b)20[01]~/g, "");
     sendRaw(tab, `\x1b[200~${safePaste}\x1b[201~`);
   } else {
     sendRaw(tab, text);
@@ -382,12 +411,16 @@ function closeSearch() {
 
 function doSearch(direction) {
   const tab = getActiveTab();
-  const q = el("input-search").value;
+  const q = el("input-search").value.slice(0, MAX_SEARCH_LEN);
   if (!tab || !q) return;
   const opts = {
     caseSensitive: el("chk-search-case").checked,
     regex: el("chk-search-regex").checked,
   };
+  if (opts.regex && UNSAFE_REGEX_RE.test(q)) {
+    showToast(state.t("invalidRegex"));
+    return;
+  }
   try {
     if (direction === "prev") tab.searchAddon.findPrevious(q, opts);
     else tab.searchAddon.findNext(q, opts);
@@ -488,7 +521,7 @@ async function exportScrollback(tab = getActiveTab()) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `dw-terminal-${tab.sessionName}.log`;
+  a.download = `dw-terminal-${safeSessionName(tab.sessionName, "session")}.log`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -1056,7 +1089,7 @@ async function refreshSessions() {
           refreshSessions();
           triggerSnapshot();
         } catch (err) {
-          showToast(String(err));
+          showToast(formatSafeError(err));
         }
       });
       item.appendChild(killBtn);
@@ -1080,7 +1113,7 @@ async function runTmuxAction(fn) {
     triggerSnapshot();
     tab.term.focus();
   } catch (err) {
-    showToast(String(err && err.message ? err.message : err));
+    showToast(formatSafeError(err));
   }
 }
 
@@ -1188,6 +1221,8 @@ function applyTranslations() {
   el("lbl-copy-on-select").textContent = t("copyOnSelect");
   el("lbl-right-click").textContent = t("rightClick");
   el("lbl-webgl").textContent = t("webgl");
+  el("brand-credit-sidebar").textContent = t("developedBy");
+  el("brand-credit-drawer").textContent = t("developedBy");
   const roleSel = el("select-role");
   roleSel.querySelector('option[value="user"]').textContent = t("roleUser");
   roleSel.querySelector('option[value="ro"]').textContent = t("roleRo");
@@ -1321,14 +1356,14 @@ el("btn-settings").addEventListener("click", () => el("settings-drawer").classLi
 el("btn-settings-close").addEventListener("click", () => el("settings-drawer").classList.add("hidden"));
 
 el("select-theme").addEventListener("change", (ev) => {
-  state.prefs.theme = THEMES[ev.target.value] ? ev.target.value : "dimworks-dark";
+  state.prefs.theme = hasOwn(THEMES, ev.target.value) ? ev.target.value : "dimworks-dark";
   savePrefs(state.prefs);
   applyTheme(state.prefs.theme, null);
-  const xtermTheme = (THEMES[state.prefs.theme] || THEMES["dimworks-dark"]).xterm;
+  const xtermTheme = (hasOwn(THEMES, state.prefs.theme) ? THEMES[state.prefs.theme] : THEMES["dimworks-dark"]).xterm;
   for (const t of state.tabs) t.term.options.theme = xtermTheme;
 });
 el("select-lang").addEventListener("change", (ev) => {
-  state.prefs.lang = LOCALES[ev.target.value] ? ev.target.value : "en";
+  state.prefs.lang = hasOwn(LOCALES, ev.target.value) ? ev.target.value : "en";
   state.t = makeTranslator(state.prefs.lang);
   try { window.localStorage.setItem("dw_term_lang", state.prefs.lang); } catch {}
   savePrefs(state.prefs);

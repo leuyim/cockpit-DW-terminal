@@ -1,6 +1,6 @@
 {
   "name": "cockpit-dw-terminal",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Persistent tmux/PTY WebGL terminal plugin for Linux Cockpit — zero-CDN Rollup bundle, smart mouse & copy/paste, roll-up UI, RO/USER/ADMIN roles, 8 themes, 6 languages, OWASP Top 10 hardened.",
   "license": "MIT",
   "author": "Dim Works — Oliver Leuyim Angel <https://www.dimworks.org>",
@@ -17,7 +17,7 @@
   "devDependencies": {
     "@rollup/plugin-commonjs": "^28.0.2",
     "@rollup/plugin-node-resolve": "^16.0.0",
-    "@rollup/plugin-terser": "^0.4.4",
+    "@rollup/plugin-terser": "^1.1.0",
     "@xterm/addon-fit": "^0.10.0",
     "@xterm/addon-search": "^0.15.0",
     "@xterm/addon-web-links": "^0.11.0",

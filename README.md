@@ -2,7 +2,7 @@
 
 # cockpit-DW-terminal
 
-**Ultra-fast, persistent `tmux`/PTY WebGL terminal plugin for [Linux Cockpit](https://cockpit-project.org/) — built by [Dim Works](https://www.dimworks.org).**
+**Ultra-fast, persistent `tmux`/PTY WebGL terminal plugin for [Linux Cockpit](https://cockpit-project.org/) — developed by [Dim Works](https://www.dimworks.org).**
 
 [![CI](https://github.com/leuyim/cockpit-DW-terminal/actions/workflows/test.yml/badge.svg)](https://github.com/leuyim/cockpit-DW-terminal/actions/workflows/test.yml)
 [![Release](https://img.shields.io/github/v/release/leuyim/cockpit-DW-terminal?sort=semver)](https://github.com/leuyim/cockpit-DW-terminal/releases)
@@ -23,10 +23,10 @@
 
 ## Why `cockpit-DW-terminal`?
 
-Cockpit's default terminal closes when your browser tab disconnects or network drops, forces memorizing `tmux` shortcuts, and fights mouse selection vs copy/paste. **DW Terminal v1.2.0** solves all of it in a single **zero-CDN, Rollup-bundled (`461 KB`)** plugin requiring **no Node.js runtime** on target servers — hardened through **15 review→fix→verify cycles** and **server-reboot-surviving session persistence**.
+Cockpit's default terminal closes when your browser tab disconnects or network drops, forces memorizing `tmux` shortcuts, and fights mouse selection vs copy/paste. **DW Terminal v1.2.1** solves all of it in a single **zero-CDN, Rollup-bundled (`463 KB`)** plugin requiring **no Node.js runtime** on target servers — hardened through **15 OWASP Top 10 review→fix→verify cycles** (`npm audit`: **0 vulnerabilities**), **server-reboot-surviving session persistence**, and **Developed by Dim Works** branding inside the UI.
 
 ### Highlights
-- **Server-Reboot Session Persistence (`v1.2.0`):** Automatic reboot detection via `/proc/sys/kernel/random/boot_id` and `0600` atomic snapshots (`~/.local/share/cockpit-dw-terminal/snapshot.json` + `localStorage` mirror, 512 KiB cap) save your `tmux` sessions, windows, exact `window_id` splits/layouts, verified working directories, and bounded sanitized scrollback previews — restoring everything automatically after a server reboot (with optional `--enable-boot-persist` `systemd --user` units). **OWASP A04 safe:** never auto-executes previous shell commands!
+- **Server-Reboot Session Persistence:** Automatic reboot detection via `/proc/sys/kernel/random/boot_id` and `0600` atomic snapshots (`~/.local/share/cockpit-dw-terminal/snapshot.json` + `localStorage` mirror, 512 KiB cap) save your `tmux` sessions, windows, exact `window_id` splits/layouts, verified working directories, and **secret-redacted, ANSI-sanitized** scrollback previews — restoring everything automatically after a server reboot (with optional `--enable-boot-persist` `systemd --user` units). **OWASP A04 safe:** never auto-executes previous shell commands!
 - **Multi-Tab Concurrent Terminals:** Open up to **16 simultaneous live PTY tabs** with independent per-tab roles (`RO`/`USER`/`ADMIN`), unread activity indicator dots on background tabs, **single-active-WebGL context pooling** (zero GPU context exhaustion), automatic tab restoration across reloads, and Zen Roll-Up `< / >` tab switcher (`Alt+T` new, `Alt+W` detach, `Alt+1..9` jump, `Alt+[`/`]` cycle). Closing a tab only **detaches** — your `tmux` session stays alive!
 - **Persistent Sessions (Never Lose Work):** Backed by `tmux` (with automatic fallback to `screen` or login shell) over native Cockpit PTY channels with bounded auto-reconnect backoff (`1.5s`, `3s`, `6s`). Close your tab, reload, or drop Wi-Fi — your processes and scrollback stay alive.
 - **Roll-Up / Zen Collapse + Long Scrollback:** Collapse the sidebar or roll up the entire toolbar into a compact floating pill (`32 px`, `F11`). Configurable scrollback up to **100,000 lines** with inline search (`Ctrl+F`, case/regex) and 1-click `.log` export.
@@ -43,7 +43,7 @@ Cockpit's default terminal closes when your browser tab disconnects or network d
   - `ADMIN (sudo)`: uses `superuser: "try"` strictly when Cockpit admin permission is active.
 - **8 TrueColor Themes & 6 Languages (100% Key Parity):** *Dim Works Dark*, *Tokyo Night*, *Catppuccin Mocha*, *Dracula*, *Gruvbox Dark*, *Solarized Dark*, *Solarized Light*, and *Matrix High Contrast*. Verified 100% key parity across **EN / ES / PT / FR / DE / IT**.
 - **WebGL Accelerated (Zero-CDN):** `xterm.js` v5 + `FitAddon` + `WebglAddon` (auto-fallback to Canvas) + `SearchAddon` + `WebLinksAddon` (`http`/`https` only), bundled locally with **Rollup**.
-- **OWASP Top 10 Hardened:** Zero `sh -c`, zero `shell=True` (AST-audited), strict `argv` arrays, regex-validated session/window names, symlink rejection on snapshots, ANSI-sanitized reboot previews, strict CSP (`script-src 'self'`), zero external CDNs. See [SECURITY.md](SECURITY.md).
+- **OWASP Top 10 Hardened (15 Cycles, `v1.2.1`):** **`npm audit`: 0 vulnerabilities** (`@rollup/plugin-terser@^1.1.0`), zero `sh -c`/`shell=True` (AST-audited), zero SSRF, `O_NOFOLLOW` + owner/mode snapshot validation, secret redaction in scrollback previews, bare-`\r` & C1/CSI bracketed-paste guards, ReDoS guard, prototype-pollution guards, strict CSP (`frame-src`/`media-src`/`worker-src 'none'`), and `UMask=0077` systemd units. See [SECURITY.md](SECURITY.md).
 
 ---
 

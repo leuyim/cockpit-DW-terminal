@@ -330,7 +330,9 @@ export const THEMES = {
 export const THEME_LIST = Object.values(THEMES);
 
 export function applyTheme(themeId, term) {
-  const theme = THEMES[themeId] || THEMES["dimworks-dark"];
+  const theme = Object.prototype.hasOwnProperty.call(THEMES, themeId)
+    ? THEMES[themeId]
+    : THEMES["dimworks-dark"];
   const root = document.documentElement;
   for (const [k, v] of Object.entries(theme.ui)) {
     root.style.setProperty(k, v);

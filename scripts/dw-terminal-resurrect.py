@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,23 @@ MAX_WINDOWS = 16
 MAX_PANES = 12
 MAX_SCROLLBACK_BYTES = 32 * 1024
 MAX_SNAPSHOT_BYTES = 512 * 1024
+
+SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"), "[REDACTED_PRIVATE_KEY]"),
+    (re.compile(r"(Authorization\s*:\s*(?:Bearer|Basic)\s+)\S+", re.I), r"\1[REDACTED]"),
+    (re.compile(r"\bghp_[A-Za-z0-9]{20,}\b"), "[REDACTED_GH_TOKEN]"),
+    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"), "[REDACTED_GH_PAT]"),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"), "[REDACTED_API_KEY]"),
+    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED_AWS_KEY]"),
+    (re.compile(r"(\b(?:password|passwd|secret|api_key|apikey|access_token|auth_token|aws_secret_access_key)\s*[:=]\s*['\"]?)[^\s'\"`]{4,}", re.I), r"\1[REDACTED]"),
+]
+
+
+def redact_secrets(text: str) -> str:
+    out = str(text or "")
+    for pat, repl in SECRET_PATTERNS:
+        out = pat.sub(repl, out)
+    return out
 
 
 def default_snapshot_path() -> Path:
@@ -69,6 +87,8 @@ def valid_cwd(raw: Any) -> str | None:
     if not isinstance(raw, str):
         return None
     if not raw or len(raw) > 512 or not raw.startswith("/") or CTRL_RE.search(raw):
+        return None
+    if ".." in Path(raw).parts:
         return None
     return raw if os.path.isdir(raw) else None
 
@@ -109,7 +129,7 @@ def save_snapshot(socket_name: str | None, snapshot_path: Path, scrollback_lines
                 "panes": [],
             },
         )
-        safe_cwd = cwd if (cwd.startswith("/") and len(cwd) <= 512 and not CTRL_RE.search(cwd)) else "/"
+        safe_cwd = cwd if (cwd.startswith("/") and len(cwd) <= 512 and not CTRL_RE.search(cwd) and ".." not in Path(cwd).parts) else "/"
         win_obj["panes"].append(
             {
                 "index": p_idx,
@@ -120,14 +140,15 @@ def save_snapshot(socket_name: str | None, snapshot_path: Path, scrollback_lines
 
     sessions: list[dict[str, Any]] = []
     scrollback: dict[str, str] = {}
+    safe_scroll_lines = max(50, min(5000, int(scrollback_lines)))
     for s_name in list(sessions_map.keys())[:MAX_SESSIONS]:
         wins = [sessions_map[s_name][k] for k in sorted(sessions_map[s_name].keys())[:MAX_WINDOWS]]
         for w in wins:
             w["panes"] = sorted(w["panes"], key=lambda x: x["index"])[:MAX_PANES]
         sessions.append({"name": s_name, "windows": wins})
-        cap = run_tmux(socket_name, ["capture-pane", "-p", "-S", f"-{max(50, min(5000, scrollback_lines))}", "-t", s_name])
+        cap = run_tmux(socket_name, ["capture-pane", "-p", "-S", f"-{safe_scroll_lines}", "-t", s_name])
         if cap.returncode == 0:
-            text = cap.stdout
+            text = redact_secrets(cap.stdout)
             if len(text) > MAX_SCROLLBACK_BYTES:
                 text = text[-MAX_SCROLLBACK_BYTES:]
             scrollback[s_name] = text
@@ -156,6 +177,9 @@ def save_snapshot(socket_name: str | None, snapshot_path: Path, scrollback_lines
         os.chmod(snapshot_path.parent, 0o700)
     except OSError:
         pass
+    p_st = os.lstat(snapshot_path.parent)
+    if (p_st.st_mode & 0o022) != 0:
+        raise ValueError("Refusing group/world-writable snapshot directory.")
     fd, tmp_name = tempfile.mkstemp(prefix=".dw-snap-", dir=str(snapshot_path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -172,14 +196,33 @@ def save_snapshot(socket_name: str | None, snapshot_path: Path, scrollback_lines
 
 
 def restore_snapshot(socket_name: str | None, snapshot_path: Path, history_limit: int = 25000) -> int:
-    if snapshot_path.is_symlink() or snapshot_path.parent.is_symlink():
-        raise ValueError("Refusing symlink snapshot path.")
-    if not snapshot_path.is_file():
+    if snapshot_path.parent.is_symlink():
+        raise ValueError("Refusing symlink snapshot directory.")
+    try:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(snapshot_path, flags)
+    except FileNotFoundError:
         return 0
-    if snapshot_path.stat().st_size > MAX_SNAPSHOT_BYTES * 2:
-        raise ValueError("Snapshot file exceeds maximum safe size.")
-    data = json.loads(snapshot_path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or not isinstance(data.get("sessions"), list):
+    except OSError as exc:
+        raise ValueError(f"Refusing unsafe snapshot path: {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("Snapshot path must be a regular file.")
+        if st.st_size > MAX_SNAPSHOT_BYTES * 2:
+            raise ValueError("Snapshot file exceeds maximum safe size.")
+        if st.st_uid != os.getuid():
+            raise ValueError("Snapshot file owner mismatch.")
+        if (st.st_mode & 0o022) != 0:
+            raise ValueError("Refusing group/world-writable snapshot file.")
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            fd = -1
+            raw_txt = fh.read()
+    finally:
+        if fd != -1:
+            os.close(fd)
+    data = json.loads(raw_txt)
+    if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("sessions"), list):
         return 0
 
     safe_limit = str(max(2000, min(100000, int(history_limit))))

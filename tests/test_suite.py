@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Comprehensive 15-cycle hardened test suite for cockpit-DW-terminal v1.2.0.
+"""Comprehensive 15-cycle OWASP Top 10 hardened test suite for cockpit-DW-terminal v1.2.1.
+
+Developed by Dim Works (https://www.dimworks.org).
 
 Covers:
-- manifest.json schema & strict CSP
-- index.html zero-CDN, zero inline JS & required DOM IDs
-- Rollup bundle contents & OWASP static hygiene (JS + Python)
-- 100% 6-language i18n key parity (en, es, pt, fr, de, it)
-- OWASP validators (session name, safe path, layout, window name, safe web URL)
+- manifest.json schema & strict CSP (incl. frame-src/media-src/worker-src 'none')
+- index.html zero-CDN, zero inline JS, Dim Works credit links & 100% DOM ID coverage
+- Rollup bundle contents & OWASP static hygiene (JS + Python AST + zero SSRF)
+- 100% 6-language i18n key parity (en, es, pt, fr, de, it) + prototype-pollution safety
+- OWASP validators (session/window/layout/path traversal, credential URL, theme lookup, secret redaction)
 - Real isolated tmux lifecycle (create, list, mouse, history, split, capture, kill)
-- Real isolated SERVER-REBOOT RESURRECTION E2E test (save -> kill-server -> restore -> verify!)
-- Hostile/tampered snapshot safety test (malicious session names, missing dirs, bad layouts)
-- Shell syntax + isolated install.sh (--user, --enable-boot-persist, --uninstall)
+- Real isolated SERVER-REBOOT RESURRECTION E2E test + secret redaction + O_NOFOLLOW symlink & 0666 rejection
+- Hostile/tampered snapshot safety test (malicious session names, missing dirs, bad layouts, version mismatch)
+- Shell syntax + isolated install.sh (--user, --enable-boot-persist UMask=0077 / NoNewPrivileges, --uninstall)
+- npm audit --audit-level=moderate zero vulnerabilities check (OWASP A06)
 """
 
 from __future__ import annotations
@@ -36,10 +39,19 @@ class TestCockpitDWTerminal(unittest.TestCase):
     def test_manifest_schema_and_strict_csp(self) -> None:
         manifest = json.loads((PLUGIN / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["name"], "dw-terminal")
-        self.assertEqual(manifest["version"], "1.2.0")
+        self.assertEqual(manifest["version"], "1.2.1")
         self.assertGreaterEqual(int(manifest["requires"]["cockpit"]), 180)
         csp = manifest["content-security-policy"]
-        for req in ("default-src 'self'", "script-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'self'"):
+        for req in (
+            "default-src 'self'",
+            "script-src 'self'",
+            "object-src 'none'",
+            "base-uri 'none'",
+            "frame-ancestors 'self'",
+            "frame-src 'none'",
+            "media-src 'none'",
+            "worker-src 'none'",
+        ):
             self.assertIn(req, csp)
         self.assertNotIn("http://", csp)
         self.assertNotIn("https://", csp)
@@ -48,7 +60,8 @@ class TestCockpitDWTerminal(unittest.TestCase):
 
     def test_index_html_zero_cdn_no_inline_scripts_and_dom_ids(self) -> None:
         html = (PLUGIN / "index.html").read_text(encoding="utf-8")
-        self.assertNotRegex(html, r'(?i)(href|src)=["\']https?://')
+        # Allow explicit brand credit link (<a href="https://www.dimworks.org">), forbid external resource loads
+        self.assertNotRegex(html, r'(?i)<(script|link|img|iframe|object|embed|source|video|audio)\b[^>]*\b(href|src)=["\']https?://')
         for m in re.finditer(r"<script\b([^>]*)>(.*?)</script>", html, re.S | re.I):
             attrs, body = m.group(1), m.group(2).strip()
             self.assertRegex(attrs, r'\bsrc=["\'][^"\']+["\']', "Inline <script> is forbidden by CSP")
@@ -67,8 +80,17 @@ class TestCockpitDWTerminal(unittest.TestCase):
             'id="opt-cursor-block"',
             'id="opt-cursor-bar"',
             'id="opt-cursor-underline"',
+            'id="brand-credit-sidebar"',
+            'id="brand-credit-drawer"',
+            'rel="noopener noreferrer"',
+            "Developed by Dim Works",
         ):
             self.assertIn(needle, html, f"Missing expected markup: {needle}")
+        # Verify every el("...") referenced in src/app.js exists in index.html
+        app_txt = (SRC / "app.js").read_text(encoding="utf-8")
+        html_ids = set(re.findall(r'id="([^"]+)"', html))
+        used_ids = set(re.findall(r'\bel\("([^"]+)"\)', app_txt))
+        self.assertEqual(sorted(used_ids - html_ids), [], "src/app.js references missing DOM IDs")
 
     def test_rollup_bundle_contents_and_owasp_hygiene(self) -> None:
         bundle = PLUGIN / "dist" / "dw-terminal.min.js"
@@ -97,11 +119,21 @@ class TestCockpitDWTerminal(unittest.TestCase):
             self.assertNotIn("new Function(", txt, f"Avoid new Function() in {p.name}")
             self.assertNotIn('"sh", "-c"', txt, f"Avoid sh -c in {p.name}")
             self.assertNotIn("'sh', '-c'", txt, f"Avoid sh -c in {p.name}")
+            self.assertNotIn("fetch(", txt, f"Unexpected outbound fetch() in {p.name}")
+            self.assertNotIn("XMLHttpRequest", txt, f"Unexpected XHR in {p.name}")
+            if p.name == "tmux.js":
+                self.assertNotIn('"-c", "exit 0"', txt, "Avoid shell -c in tmux.js")
         # AST-based OWASP audit of Python resurrector (avoids false positives on docstrings)
         py_txt = RESURRECT.read_text(encoding="utf-8")
         tree = ast.parse(py_txt, filename=str(RESURRECT))
+        forbidden_imports = {"urllib", "http", "socket", "ftplib", "requests", "ssl", "pickle", "marshal"}
         for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    self.assertNotIn(alias.name.split(".")[0], forbidden_imports)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                self.assertNotIn(node.module.split(".")[0], forbidden_imports)
+            elif isinstance(node, ast.Call):
                 for kw in node.keywords:
                     if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
                         self.fail("Forbidden shell=True call detected in dw-terminal-resurrect.py")
@@ -132,6 +164,11 @@ for (const lang of langs) {
     assert.equal(t(k), v);
   }
 }
+// Prototype pollution safety checks
+const tp = makeTranslator('__proto__');
+assert.equal(tp('title'), LOCALES.en.title);
+assert.equal(tp('constructor'), 'constructor');
+assert.equal(makeTranslator('constructor')('developedBy'), LOCALES.en.developedBy);
 console.log(`I18N_PARITY_OK langs=${langs.length} keys=${refKeys.length}`);
 """
         res = subprocess.run(
@@ -143,13 +180,15 @@ console.log(`I18N_PARITY_OK langs=${langs.length} keys=${refKeys.length}`);
         )
         self.assertIn("I18N_PARITY_OK", res.stdout)
 
-    def test_owasp_validators_via_node(self) -> None:
+    def test_owasp_validators_and_secret_redaction_via_node(self) -> None:
         if not shutil.which("node"):
             self.skipTest("node not available")
         script = r"""
 import assert from 'node:assert/strict';
 import { validateSessionName, validateSafePath, validateLayout, validateWindowName } from './src/tmux.js';
 import { isSafeWebUrl } from './src/clipboard.js';
+import { redactSecrets, safeJsonParse } from './src/persistence.js';
+import { THEMES } from './src/themes.js';
 
 for (const ok of ['main', 'dev-1', 'prod_web.02', 'A', 'a'.repeat(48)]) {
   assert.equal(validateSessionName(ok), ok);
@@ -158,6 +197,7 @@ for (const bad of ['', '   ', '-L', '-S/tmp/x', '../etc', 'a;id', '$(id)', 'foo 
   assert.throws(() => validateSessionName(bad), `Should reject ${JSON.stringify(bad)}`);
 }
 assert.equal(validateSafePath('/home/user'), '/home/user');
+assert.equal(validateSafePath('/home/user/../root'), null);
 assert.equal(validateSafePath('relative/path'), null);
 assert.equal(validateSafePath('/tmp/bad\npath'), null);
 assert.equal(validateSafePath('/tmp/bad\x00path'), null);
@@ -168,13 +208,38 @@ assert.equal(validateWindowName('-flag'), null);
 assert.equal(validateWindowName('bad\nwin'), null);
 assert.equal(isSafeWebUrl('https://www.dimworks.org'), true);
 assert.equal(isSafeWebUrl('http://127.0.0.1:8080/ok'), true);
+assert.equal(isSafeWebUrl('https://user:pass@evil.example/'), false);
+assert.equal(isSafeWebUrl('https://trusted.com@evil.example/'), false);
 assert.equal(isSafeWebUrl('javascript:alert(1)'), false);
 assert.equal(isSafeWebUrl('vbscript:msgbox(1)'), false);
 assert.equal(isSafeWebUrl('data:text/html,<script>alert(1)</script>'), false);
 assert.equal(isSafeWebUrl('file:///etc/passwd'), false);
 assert.equal(isSafeWebUrl('//evil.example/x'), false);
 assert.equal(isSafeWebUrl('not-a-url'), false);
-console.log('VALIDATORS_OK');
+
+// Prototype-pollution safe JSON parsing & theme own-property check
+const parsed = safeJsonParse('{"__proto__":{"polluted":true},"constructor":{"bad":1},"ok":42}');
+assert.equal(({}).polluted, undefined);
+assert.equal(Object.prototype.hasOwnProperty.call(parsed, '__proto__'), false);
+assert.equal(Object.prototype.hasOwnProperty.call(parsed, 'constructor'), false);
+assert.equal(parsed.ok, 42);
+assert.equal(Object.prototype.hasOwnProperty.call(THEMES, 'constructor'), false);
+
+// Secret redaction checks
+const sample = [
+  'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.secret.sig',
+  'GITHUB_TOKEN=ghp_1234567890abcdefghijklmnop',
+  'export password=SuperSecretPassword123',
+  'key=sk-1234567890abcdefghijklmno',
+  '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAK\n-----END RSA PRIVATE KEY-----',
+].join('\n');
+const red = redactSecrets(sample);
+assert.ok(!red.includes('eyJhbGciOiJIUzI1NiJ9.secret.sig'), 'Bearer token leaked');
+assert.ok(!red.includes('ghp_1234567890abcdefghijklmnop'), 'ghp token leaked');
+assert.ok(!red.includes('SuperSecretPassword123'), 'password leaked');
+assert.ok(!red.includes('sk-1234567890abcdefghijklmno'), 'sk token leaked');
+assert.ok(!red.includes('MIIEowIBAAK'), 'private key leaked');
+console.log('VALIDATORS_AND_REDACTION_OK');
 """
         res = subprocess.run(
             ["node", "--input-type=module", "-e", script],
@@ -183,7 +248,7 @@ console.log('VALIDATORS_OK');
             text=True,
             check=True,
         )
-        self.assertIn("VALIDATORS_OK", res.stdout)
+        self.assertIn("VALIDATORS_AND_REDACTION_OK", res.stdout)
 
     def test_real_tmux_isolated_lifecycle(self) -> None:
         tmux = shutil.which("tmux")
@@ -237,6 +302,13 @@ console.log('VALIDATORS_OK');
                 ).stdout.strip()
                 subprocess.run([tmux, "-L", sock, "split-window", "-v", "-t", win1_id, "-c", str(workdir)], check=True)
                 subprocess.run([tmux, "-L", sock, "new-session", "-d", "-s", "beta", "-c", str(workdir)], check=True)
+                # Inject a fake secret into beta scrollback to verify OWASP A02/A09 redaction on save
+                subprocess.run(
+                    [tmux, "-L", sock, "send-keys", "-t", "beta", "echo password=UltraSecretTest999", "Enter"],
+                    check=True,
+                )
+                import time
+                time.sleep(0.15)
 
                 # 2. Save snapshot
                 s_res = subprocess.run(
@@ -250,8 +322,10 @@ console.log('VALIDATORS_OK');
                 mode = stat.S_IMODE(snap.stat().st_mode)
                 self.assertEqual(mode, 0o600, f"Snapshot must be 0600, got {oct(mode)}")
                 data = json.loads(snap.read_text(encoding="utf-8"))
+                self.assertEqual(data["version"], 1)
                 self.assertEqual(len(data["sessions"]), 2)
                 self.assertTrue(data["boot_id"])
+                self.assertNotIn("UltraSecretTest999", json.dumps(data["scrollbackBySession"]), "Secret leaked into snapshot!")
 
                 # 3. Simulate FULL SERVER REBOOT (destroy tmux server completely!)
                 subprocess.run([tmux, "-L", sock, "kill-server"], check=True)
@@ -293,7 +367,7 @@ console.log('VALIDATORS_OK');
                 self.assertIn(str(workdir), panes_w0)
                 self.assertIn(str(workdir), panes_w1)
 
-                # 5b. Symlink hijack rejection check (OWASP A01/A05)
+                # 5b. Symlink hijack rejection check (OWASP A01/A05 O_NOFOLLOW)
                 evil_link = Path(tmp) / "link.json"
                 evil_link.symlink_to(snap)
                 link_res = subprocess.run(
@@ -302,6 +376,29 @@ console.log('VALIDATORS_OK');
                     text=True,
                 )
                 self.assertNotEqual(link_res.returncode, 0, "Symlink snapshot path must be rejected!")
+
+                # 5c. Group/world-writable snapshot rejection check (OWASP A01/A05)
+                loose_snap = Path(tmp) / "loose.json"
+                loose_snap.write_text(snap.read_text(encoding="utf-8"), encoding="utf-8")
+                os.chmod(loose_snap, 0o666)
+                loose_res = subprocess.run(
+                    ["python3", str(RESURRECT), "--socket", sock, "--snapshot", str(loose_snap), "--restore"],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(loose_res.returncode, 0, "World-writable snapshot must be rejected!")
+
+                # 5d. Wrong schema version must be ignored safely
+                bad_ver = Path(tmp) / "badver.json"
+                bad_ver.write_text(json.dumps({"version": 99, "sessions": [{"name": "should-skip"}]}), encoding="utf-8")
+                os.chmod(bad_ver, 0o600)
+                bv_res = subprocess.run(
+                    ["python3", str(RESURRECT), "--socket", sock, "--snapshot", str(bad_ver), "--restore"],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertIn("RESTORED 0 session(s)", bv_res.stdout)
 
                 # 6. Hostile/tampered snapshot safety check (must skip evil entries, never execute!)
                 marker = Path(tmp) / "pwned"
@@ -329,6 +426,7 @@ console.log('VALIDATORS_OK');
                     ),
                     encoding="utf-8",
                 )
+                os.chmod(evil_snap, 0o600)
                 evil_res = subprocess.run(
                     ["python3", str(RESURRECT), "--socket", sock, "--snapshot", str(evil_snap), "--restore"],
                     capture_output=True,
@@ -359,7 +457,12 @@ console.log('VALIDATORS_OK');
             self.assertTrue((target / "dist" / "xterm.css").is_file())
             self.assertTrue((target / "bin" / "dw-terminal-resurrect.py").is_file())
             sd_dir = Path(tmp) / "config" / "systemd" / "user"
-            self.assertTrue((sd_dir / "dw-terminal-resurrect.service").is_file())
+            res_unit = (sd_dir / "dw-terminal-resurrect.service").read_text(encoding="utf-8")
+            snap_unit = (sd_dir / "dw-terminal-snapshot.service").read_text(encoding="utf-8")
+            self.assertIn("UMask=0077", res_unit)
+            self.assertNotIn("NoNewPrivileges=yes", res_unit)
+            self.assertIn("UMask=0077", snap_unit)
+            self.assertIn("NoNewPrivileges=yes", snap_unit)
             self.assertTrue((sd_dir / "dw-terminal-snapshot.timer").is_file())
             subprocess.run(
                 [str(ROOT / "install.sh"), "--uninstall", "--user"],
@@ -369,6 +472,18 @@ console.log('VALIDATORS_OK');
             )
             self.assertFalse(target.exists())
             self.assertFalse((sd_dir / "dw-terminal-resurrect.service").exists())
+
+    def test_npm_audit_zero_vulnerabilities(self) -> None:
+        if not shutil.which("npm"):
+            self.skipTest("npm not available")
+        res = subprocess.run(
+            ["npm", "audit", "--audit-level=moderate"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, f"npm audit failed:\n{res.stdout}\n{res.stderr}")
+        self.assertIn("found 0 vulnerabilities", res.stdout)
 
 
 if __name__ == "__main__":
