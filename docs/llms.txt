@@ -1,6 +1,6 @@
 # cockpit-DW-terminal
 
-> All-in-one multi-tab reboot-persistent `tmux`/PTY WebGL terminal plugin (`v1.3.0`) for Linux Cockpit (`180`–`362+`, AlmaLinux/Rocky/RHEL/Fedora/Ubuntu/Debian/openSUSE/Arch) — **Developed by [Dim Works](https://www.dimworks.org)**. `.deb`/`.rpm` and `install.sh` automatically install `tmux`, `python3`, and `systemd --user` reboot recovery units so 100% of features work out of the box. Zero-CDN Rollup bundle (`463 KB`), 15-cycle OWASP Top 10 hardening (`0` npm audit vulns), MIT License.
+> All-in-one multi-tab reboot-persistent `tmux`/PTY WebGL terminal plugin (`v1.3.1`) for Linux Cockpit (`180`–`362+`, AlmaLinux/Rocky/RHEL/Fedora/Ubuntu/Debian/openSUSE/Arch) — **Developed by [Dim Works](https://www.dimworks.org)**. `.deb`/`.rpm` and `install.sh` automatically install `tmux`, `python3`, and `systemd --user` reboot recovery units so 100% of features work out of the box. Exact `=session` / `=session:` targeting prevents numeric/`main` collisions. Zero-CDN Rollup bundle (`464 KB`), 15-cycle OWASP Top 10 hardening (`0` npm audit vulns), MIT License.
 
 ## Key Capabilities
 - Server-reboot session persistence via `/proc/sys/kernel/random/boot_id` detection and `0600` atomic snapshots restoring sessions, windows, exact `window_id` splits/layouts, verified working directories, and ANSI-sanitized scrollback previews (never auto-executes commands).

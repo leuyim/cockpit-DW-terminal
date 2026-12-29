@@ -146,7 +146,7 @@ def save_snapshot(socket_name: str | None, snapshot_path: Path, scrollback_lines
         for w in wins:
             w["panes"] = sorted(w["panes"], key=lambda x: x["index"])[:MAX_PANES]
         sessions.append({"name": s_name, "windows": wins})
-        cap = run_tmux(socket_name, ["capture-pane", "-p", "-S", f"-{safe_scroll_lines}", "-t", s_name])
+        cap = run_tmux(socket_name, ["capture-pane", "-p", "-S", f"-{safe_scroll_lines}", "-t", f"={s_name}:"])
         if cap.returncode == 0:
             text = redact_secrets(cap.stdout)
             if len(text) > MAX_SCROLLBACK_BYTES:
@@ -234,7 +234,7 @@ def restore_snapshot(socket_name: str | None, snapshot_path: Path, history_limit
         s_name = str(sess.get("name") or "").strip()
         if not SESSION_RE.match(s_name):
             continue
-        if run_tmux(socket_name, ["has-session", "-t", s_name]).returncode == 0:
+        if run_tmux(socket_name, ["has-session", "-t", f"={s_name}"]).returncode == 0:
             continue
 
         wins = sess.get("windows") if isinstance(sess.get("windows"), list) else []
@@ -252,7 +252,7 @@ def restore_snapshot(socket_name: str | None, snapshot_path: Path, history_limit
                 if wi == 0:
                     argv = ["new-session", "-d", "-P", "-F", "#{window_id}", "-s", s_name]
                 else:
-                    argv = ["new-window", "-d", "-P", "-F", "#{window_id}", "-t", s_name]
+                    argv = ["new-window", "-d", "-P", "-F", "#{window_id}", "-t", f"={s_name}:"]
                 if wname:
                     argv.extend(["-n", wname])
                 if first_cwd:
@@ -262,7 +262,7 @@ def restore_snapshot(socket_name: str | None, snapshot_path: Path, history_limit
                     continue
 
                 raw_win_id = (created.stdout.strip().splitlines() or [""])[0].strip()
-                target_win = raw_win_id if WINDOW_ID_RE.match(raw_win_id) else s_name
+                target_win = raw_win_id if WINDOW_ID_RE.match(raw_win_id) else f"={s_name}:"
 
                 for pane in panes[1:]:
                     p_cwd = valid_cwd(pane.get("cwd"))
@@ -275,8 +275,8 @@ def restore_snapshot(socket_name: str | None, snapshot_path: Path, history_limit
                 if len(panes) > 1 and LAYOUT_RE.match(raw_layout):
                     run_tmux(socket_name, ["select-layout", "-t", target_win, raw_layout])
 
-        run_tmux(socket_name, ["set-option", "-t", s_name, "history-limit", safe_limit])
-        run_tmux(socket_name, ["set-option", "-t", s_name, "status", "on"])
+        run_tmux(socket_name, ["set-option", "-t", f"={s_name}:", "history-limit", safe_limit])
+        run_tmux(socket_name, ["set-option", "-t", f"={s_name}:", "status", "on"])
         run_tmux(socket_name, ["set-option", "-s", "set-clipboard", "on"])
         restored += 1
     return restored

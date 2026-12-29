@@ -103,10 +103,18 @@ export async function detectDistroHint(role = "user", adminAllowed = false) {
   return "sudo dnf install tmux  # or: sudo apt install tmux";
 }
 
+function exactSessionTarget(safe) {
+  return `=${safe}`;
+}
+
+function exactPaneTarget(safe) {
+  return `=${safe}:`;
+}
+
 export async function hasSession(name, role = "user", adminAllowed = false) {
   const safe = validateSessionName(name);
   try {
-    await execArgv(["/usr/bin/env", "tmux", "has-session", "-t", safe], role, adminAllowed);
+    await execArgv(["/usr/bin/env", "tmux", "has-session", "-t", exactSessionTarget(safe)], role, adminAllowed);
     return true;
   } catch {
     return false;
@@ -122,7 +130,7 @@ export async function listSessions(backend, role = "user", adminAllowed = false)
           "tmux",
           "list-sessions",
           "-F",
-          "#{session_name}\t#{session_windows}\t#{session_attached}\t#{session_created}",
+          "#{session_name}\t#{session_windows}\t#{session_attached}\t#{session_created}\t#{window_name}",
         ],
         role,
         adminAllowed
@@ -132,12 +140,13 @@ export async function listSessions(backend, role = "user", adminAllowed = false)
         .map((l) => l.trim())
         .filter(Boolean)
         .map((line) => {
-          const [name, windows, attached, created] = line.split("\t");
+          const [name, windows, attached, created, winName] = line.split("\t");
           return {
             name: name || "main",
             windows: Number.parseInt(windows || "1", 10) || 1,
             attached: Number.parseInt(attached || "0", 10) > 0,
             created: Number.parseInt(created || "0", 10) || 0,
+            command: String(winName || "").replace(CTRL_CHAR_RE, "").trim().slice(0, 24),
           };
         })
         .filter((s) => SESSION_RE.test(s.name));
@@ -237,9 +246,10 @@ function assertMutable(role) {
 
 async function applyTmuxSessionDefaults(safe, historyLimit, mouseOn, role, adminAllowed) {
   const safeLimit = String(Math.max(2000, Math.min(100000, Number(historyLimit) || 25000)));
-  await execArgv(["/usr/bin/env", "tmux", "set-option", "-t", safe, "history-limit", safeLimit], role, adminAllowed).catch(() => {});
-  await execArgv(["/usr/bin/env", "tmux", "set-option", "-t", safe, "mouse", mouseOn ? "on" : "off"], role, adminAllowed).catch(() => {});
-  await execArgv(["/usr/bin/env", "tmux", "set-option", "-t", safe, "status", "on"], role, adminAllowed).catch(() => {});
+  const target = exactPaneTarget(safe);
+  await execArgv(["/usr/bin/env", "tmux", "set-option", "-t", target, "history-limit", safeLimit], role, adminAllowed).catch(() => {});
+  await execArgv(["/usr/bin/env", "tmux", "set-option", "-t", target, "mouse", mouseOn ? "on" : "off"], role, adminAllowed).catch(() => {});
+  await execArgv(["/usr/bin/env", "tmux", "set-option", "-t", target, "status", "on"], role, adminAllowed).catch(() => {});
   // set-clipboard is a SERVER option in tmux 2.x/3.x (using -s, NOT -t)
   await execArgv(["/usr/bin/env", "tmux", "set-option", "-s", "set-clipboard", "on"], role, adminAllowed).catch(() => {});
 }
@@ -298,7 +308,7 @@ export async function restoreSessionFromSnapshot(sessSpec, historyLimit = 25000,
       if (firstCwd) argv.push("-c", firstCwd);
       out = await execArgv(argv, role, adminAllowed);
     } else {
-      const argv = ["/usr/bin/env", "tmux", "new-window", "-d", "-P", "-F", "#{window_id}", "-t", safe];
+      const argv = ["/usr/bin/env", "tmux", "new-window", "-d", "-P", "-F", "#{window_id}", "-t", exactPaneTarget(safe)];
       if (winName) argv.push("-n", winName);
       if (firstCwd) argv.push("-c", firstCwd);
       out = await execArgv(argv, role, adminAllowed);
@@ -306,7 +316,7 @@ export async function restoreSessionFromSnapshot(sessSpec, historyLimit = 25000,
 
     // Target the exact immutable window_id (@N) so splits/layouts land in the right window
     const rawWinId = String(out || "").trim().split(/\r?\n/)[0] || "";
-    const targetWin = WINDOW_ID_RE.test(rawWinId) ? rawWinId : safe;
+    const targetWin = WINDOW_ID_RE.test(rawWinId) ? rawWinId : exactPaneTarget(safe);
 
     for (let pi = 1; pi < panes.length; pi += 1) {
       const pCwd = await checkDirExists(panes[pi].cwd, role, adminAllowed);
@@ -335,7 +345,7 @@ export async function buildAttachSpawn(backend, sessionName, role = "user", admi
         err.code = "SESSION_NOT_FOUND";
         throw err;
       }
-      return ["/usr/bin/env", "tmux", "attach-session", "-r", "-t", safe];
+      return ["/usr/bin/env", "tmux", "attach-session", "-r", "-t", exactSessionTarget(safe)];
     }
     await ensureTmuxSession(safe, historyLimit, mouseOn, role, adminAllowed);
     return ["/usr/bin/env", "tmux", "new-session", "-A", "-s", safe];
@@ -353,52 +363,52 @@ export async function buildAttachSpawn(backend, sessionName, role = "user", admi
 export async function setMouseMode(sessionName, enabled, role, adminAllowed) {
   assertMutable(role);
   const safe = validateSessionName(sessionName);
-  await execArgv(["/usr/bin/env", "tmux", "set-option", "-t", safe, "mouse", enabled ? "on" : "off"], role, adminAllowed);
+  await execArgv(["/usr/bin/env", "tmux", "set-option", "-t", exactPaneTarget(safe), "mouse", enabled ? "on" : "off"], role, adminAllowed);
 }
 
 export async function setHistoryLimit(sessionName, lines, role, adminAllowed) {
   assertMutable(role);
   const safe = validateSessionName(sessionName);
   const safeLimit = String(Math.max(2000, Math.min(100000, Number(lines) || 25000)));
-  await execArgv(["/usr/bin/env", "tmux", "set-option", "-t", safe, "history-limit", safeLimit], role, adminAllowed);
+  await execArgv(["/usr/bin/env", "tmux", "set-option", "-t", exactPaneTarget(safe), "history-limit", safeLimit], role, adminAllowed);
 }
 
 export async function splitPane(sessionName, direction, role, adminAllowed) {
   assertMutable(role);
   const safe = validateSessionName(sessionName);
   const flag = direction === "v" ? "-v" : "-h";
-  await execArgv(["/usr/bin/env", "tmux", "split-window", flag, "-t", safe], role, adminAllowed);
+  await execArgv(["/usr/bin/env", "tmux", "split-window", flag, "-t", exactPaneTarget(safe)], role, adminAllowed);
 }
 
 export async function newWindow(sessionName, role, adminAllowed) {
   assertMutable(role);
   const safe = validateSessionName(sessionName);
-  await execArgv(["/usr/bin/env", "tmux", "new-window", "-t", safe], role, adminAllowed);
+  await execArgv(["/usr/bin/env", "tmux", "new-window", "-t", exactPaneTarget(safe)], role, adminAllowed);
 }
 
 export async function nextWindow(sessionName, role, adminAllowed) {
   assertMutable(role);
   const safe = validateSessionName(sessionName);
-  await execArgv(["/usr/bin/env", "tmux", "next-window", "-t", safe], role, adminAllowed);
+  await execArgv(["/usr/bin/env", "tmux", "next-window", "-t", exactPaneTarget(safe)], role, adminAllowed);
 }
 
 export async function prevWindow(sessionName, role, adminAllowed) {
   assertMutable(role);
   const safe = validateSessionName(sessionName);
-  await execArgv(["/usr/bin/env", "tmux", "previous-window", "-t", safe], role, adminAllowed);
+  await execArgv(["/usr/bin/env", "tmux", "previous-window", "-t", exactPaneTarget(safe)], role, adminAllowed);
 }
 
 export async function killSession(sessionName, role, adminAllowed) {
   assertMutable(role);
   const safe = validateSessionName(sessionName);
-  await execArgv(["/usr/bin/env", "tmux", "kill-session", "-t", safe], role, adminAllowed);
+  await execArgv(["/usr/bin/env", "tmux", "kill-session", "-t", exactSessionTarget(safe)], role, adminAllowed);
 }
 
 export async function captureScrollback(sessionName, lines = 50000, role = "user", adminAllowed = false) {
   const safe = validateSessionName(sessionName);
   const safeLines = String(Math.max(100, Math.min(100000, Number(lines) || 50000)));
   return execArgv(
-    ["/usr/bin/env", "tmux", "capture-pane", "-p", "-S", `-${safeLines}`, "-t", safe],
+    ["/usr/bin/env", "tmux", "capture-pane", "-p", "-S", `-${safeLines}`, "-t", exactPaneTarget(safe)],
     role,
     adminAllowed
   );

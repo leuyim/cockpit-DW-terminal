@@ -131,10 +131,12 @@ function sanitizePrefs(raw) {
 function loadPrefs() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return sanitizePrefs(null);
-    return sanitizePrefs(safeJsonParse(raw));
+    if (!raw) return { prefs: sanitizePrefs(null), hasSavedTabs: false };
+    const parsed = safeJsonParse(raw);
+    const hasSavedTabs = Boolean(parsed && Array.isArray(parsed.openTabs) && parsed.openTabs.length > 0);
+    return { prefs: sanitizePrefs(parsed), hasSavedTabs };
   } catch {
-    return sanitizePrefs(null);
+    return { prefs: sanitizePrefs(null), hasSavedTabs: false };
   }
 }
 
@@ -148,8 +150,10 @@ function savePrefs(prefs) {
 
 const el = (id) => document.getElementById(id);
 
+const loadedPrefs = loadPrefs();
 const state = {
-  prefs: loadPrefs(),
+  prefs: loadedPrefs.prefs,
+  hasSavedTabs: loadedPrefs.hasSavedTabs,
   backend: "tmux",
   distroHint: "",
   adminAllowed: false,
@@ -869,6 +873,10 @@ function openNewAutoTab() {
   return createTab({ sessionName: nextAutoSessionName(), role: "user", activate: true });
 }
 
+function isAdminScope(role) {
+  return role === "admin" && state.adminAllowed;
+}
+
 function openOrFocusSession(sessionName, role = "user") {
   let safeName;
   try {
@@ -877,7 +885,10 @@ function openOrFocusSession(sessionName, role = "user") {
     showToast(state.t("invalidSession"));
     return null;
   }
-  const existing = state.tabs.find((t) => t.sessionName === safeName);
+  const wantAdmin = isAdminScope(role);
+  const existing = state.tabs.find(
+    (t) => t.sessionName === safeName && isAdminScope(t.role) === wantAdmin
+  );
   if (existing) {
     switchTab(existing.id);
     if (!existing.connected) connectTab(existing);
@@ -894,12 +905,19 @@ function switchTab(tabId) {
   }
   state.activeTabId = target.id;
   target.unread = false;
-  attachWebglTo(target);
   syncActiveUI();
   renderTabBar();
   persistTabs();
-  fitAndResize(target);
-  target.term.focus();
+  // Defer WebGL swap + fit + full repaint until browser commits visibility of the tab pane
+  window.requestAnimationFrame(() => {
+    if (target.disposed || state.activeTabId !== target.id) return;
+    attachWebglTo(target);
+    fitAndResize(target);
+    try {
+      target.term.refresh(0, Math.max(0, target.term.rows - 1));
+    } catch {}
+    target.term.focus();
+  });
 }
 
 function cycleTab(delta) {
@@ -1036,11 +1054,12 @@ async function refreshSessions() {
   if (mySeq !== state.refreshSeq) return; // Discard stale response
 
   const listEl = el("session-list");
+  const wantAdminScope = queryRole === "admin";
   const seen = new Set(rows.map((r) => r.name));
   for (const t of state.tabs) {
-    if (!seen.has(t.sessionName) && state.backend !== "shell") {
+    if (!seen.has(t.sessionName) && state.backend !== "shell" && isAdminScope(t.role) === wantAdminScope) {
       seen.add(t.sessionName);
-      rows.unshift({ name: t.sessionName, windows: 1, attached: t.connected, created: 0 });
+      rows.unshift({ name: t.sessionName, windows: 1, attached: t.connected, created: 0, command: "" });
     }
   }
   const latestActive = getActiveTab();
@@ -1051,6 +1070,9 @@ async function refreshSessions() {
     item.className = "dw-session-item" + (latestActive && s.name === latestActive.sessionName ? " active" : "");
     item.setAttribute("role", "listitem");
 
+    const metaText = `${s.windows}${state.t("windows")}${s.command ? ` · ${s.command}` : ""}`;
+    item.title = `${s.name} (${metaText})`;
+
     const nameBtn = document.createElement("span");
     nameBtn.className = "dw-session-name";
     nameBtn.textContent = s.name;
@@ -1058,7 +1080,7 @@ async function refreshSessions() {
 
     const meta = document.createElement("span");
     meta.className = "dw-session-meta";
-    meta.textContent = `${s.windows}${state.t("windows")}`;
+    meta.textContent = metaText;
 
     item.appendChild(nameBtn);
     item.appendChild(meta);
@@ -1080,7 +1102,7 @@ async function refreshSessions() {
         try {
           await killSession(s.name, queryRole, state.adminAllowed);
           for (const t of [...state.tabs]) {
-            if (t.sessionName === s.name) {
+            if (t.sessionName === s.name && isAdminScope(t.role) === wantAdminScope) {
               disconnectTab(t);
             }
           }
@@ -1493,6 +1515,16 @@ async function bootstrap() {
       if (resurrected.openTabs.length > 0) {
         state.prefs.openTabs = resurrected.openTabs.slice(0, MAX_TABS);
       }
+    }
+  }
+
+  // First-load smart attach: reuse existing live tmux session instead of creating a duplicate 'main'
+  if (isTmux && !state.hasSavedTabs && !state.rebootInfo) {
+    const existingLive = await listSessions("tmux", "user", state.adminAllowed);
+    if (existingLive.length > 0) {
+      state.prefs.openTabs = [{ sessionName: existingLive[0].name, role: "user" }];
+      state.prefs.lastSession = existingLive[0].name;
+      state.prefs.activeTabIndex = 0;
     }
   }
 

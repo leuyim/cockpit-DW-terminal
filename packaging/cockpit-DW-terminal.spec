@@ -1,4 +1,4 @@
-%{!?pkg_version: %define pkg_version 1.3.0}
+%{!?pkg_version: %define pkg_version 1.3.1}
 
 Name:           cockpit-DW-terminal
 Version:        %{pkg_version}

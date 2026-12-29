@@ -23,7 +23,7 @@
 
 ## Why `cockpit-DW-terminal`?
 
-Cockpit's default terminal closes when your browser tab disconnects or network drops, forces memorizing `tmux` shortcuts, and fights mouse selection vs copy/paste. **DW Terminal v1.3.0** solves all of it in a single **all-in-one, zero-CDN, Rollup-bundled (`463 KB`)** package — **auto-installing `tmux`, `python3`, and server-reboot persistence (`systemd --user`)** so every single feature works out of the box with zero manual setup, hardened through **15 OWASP Top 10 cycles** (`npm audit`: **0 vulnerabilities**), and **Developed by Dim Works**.
+Cockpit's default terminal closes when your browser tab disconnects or network drops, forces memorizing `tmux` shortcuts, and fights mouse selection vs copy/paste. **DW Terminal v1.3.1** solves all of it in a single **all-in-one, zero-CDN, Rollup-bundled (`464 KB`)** package — **auto-installing `tmux`, `python3`, and server-reboot persistence (`systemd --user`)** so every single feature works out of the box with zero manual setup, hardened through **15 OWASP Top 10 cycles** (`npm audit`: **0 vulnerabilities**), exact `tmux` `=session` / `=session:` targeting (zero numeric/`main` collisions), and **Developed by Dim Works**.
 
 ### Highlights
 - **All-In-One Packaged Setup (`v1.3.0`):** `.deb` (`Depends: cockpit, tmux, python3`), `.rpm` (`Requires: tmux, python3`), and `./install.sh` **automatically install** `tmux`, `python3`, and the **`systemd --user` reboot recovery units** (`/usr/lib/systemd/user/` or `~/.config/systemd/user/`) so 100% of features work immediately on install — zero manual extra steps!

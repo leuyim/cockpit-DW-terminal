@@ -39,7 +39,7 @@ class TestCockpitDWTerminal(unittest.TestCase):
     def test_manifest_schema_and_strict_csp(self) -> None:
         manifest = json.loads((PLUGIN / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["name"], "dw-terminal")
-        self.assertEqual(manifest["version"], "1.3.0")
+        self.assertEqual(manifest["version"], "1.3.1")
         self.assertGreaterEqual(int(manifest["requires"]["cockpit"]), 180)
         csp = manifest["content-security-policy"]
         for req in (
@@ -255,31 +255,47 @@ console.log('VALIDATORS_AND_REDACTION_OK');
         if not tmux:
             self.skipTest("tmux not installed on host")
         sock = f"dw_terminal_test_{os.getpid()}"
+        sock_file = Path(f"/tmp/tmux-{os.getuid()}/{sock}")
         sess = "ci-smoke"
         try:
+            # Regression: exact target matching (=session / =session:) keeps numeric session '0' & 'main' isolated
+            subprocess.run([tmux, "-L", sock, "new-session", "-d", "-s", "main"], check=True)
+            subprocess.run([tmux, "-L", sock, "new-session", "-d", "-s", "0"], check=True)
+            subprocess.run([tmux, "-L", sock, "has-session", "-t", "=0"], check=True)
+            subprocess.run([tmux, "-L", sock, "has-session", "-t", "=main"], check=True)
+            subprocess.run([tmux, "-L", sock, "set-option", "-t", "=0:", "mouse", "on"], check=True)
+            subprocess.run([tmux, "-L", sock, "set-option", "-t", "=0:", "history-limit", "10000"], check=True)
+            subprocess.run([tmux, "-L", sock, "set-option", "-s", "set-clipboard", "on"], check=True)
+            subprocess.run([tmux, "-L", sock, "split-window", "-h", "-t", "=0:"], check=True)
+            subprocess.run([tmux, "-L", sock, "new-window", "-t", "=0:"], check=True)
+            main_wins = subprocess.run(
+                [tmux, "-L", sock, "display-message", "-p", "-t", "=main:", "#{session_windows}"],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip()
+            zero_wins = subprocess.run(
+                [tmux, "-L", sock, "display-message", "-p", "-t", "=0:", "#{session_windows}"],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip()
+            self.assertEqual(main_wins, "1", "Exact =0: target leaked into 'main'!")
+            self.assertEqual(zero_wins, "2", "Exact =0: target did not create window in '0'!")
+            cap = subprocess.run(
+                [tmux, "-L", sock, "capture-pane", "-p", "-S", "-500", "-t", "=0:"],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(cap.returncode, 0)
+            subprocess.run([tmux, "-L", sock, "kill-session", "-t", "=0"], check=True)
+            subprocess.run([tmux, "-L", sock, "has-session", "-t", "=main"], check=True)
+
             subprocess.run([tmux, "-L", sock, "new-session", "-d", "-s", sess], check=True)
             out = subprocess.run(
                 [tmux, "-L", sock, "list-sessions", "-F", "#{session_name}\t#{session_windows}"],
-                capture_output=True,
-                text=True,
-                check=True,
+                capture_output=True, text=True, check=True,
             ).stdout
             self.assertIn(f"{sess}\t1", out)
-            subprocess.run([tmux, "-L", sock, "set-option", "-t", sess, "mouse", "on"], check=True)
-            subprocess.run([tmux, "-L", sock, "set-option", "-t", sess, "mouse", "off"], check=True)
-            subprocess.run([tmux, "-L", sock, "set-option", "-t", sess, "history-limit", "10000"], check=True)
-            subprocess.run([tmux, "-L", sock, "set-option", "-s", "set-clipboard", "on"], check=True)
-            subprocess.run([tmux, "-L", sock, "split-window", "-h", "-t", sess], check=True)
-            cap = subprocess.run(
-                [tmux, "-L", sock, "capture-pane", "-p", "-S", "-500", "-t", sess],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            self.assertEqual(cap.returncode, 0)
-            subprocess.run([tmux, "-L", sock, "kill-session", "-t", sess], check=True)
+            subprocess.run([tmux, "-L", sock, "kill-session", "-t", f"={sess}"], check=True)
         finally:
             subprocess.run([tmux, "-L", sock, "kill-server"], capture_output=True)
+            sock_file.unlink(missing_ok=True)
 
     def test_reboot_resurrection_e2e_and_hostile_snapshot(self) -> None:
         tmux = shutil.which("tmux")
@@ -437,6 +453,7 @@ console.log('VALIDATORS_AND_REDACTION_OK');
                 self.assertFalse(marker.exists(), "Command injection executed!")
             finally:
                 subprocess.run([tmux, "-L", sock, "kill-server"], capture_output=True)
+                Path(f"/tmp/tmux-{os.getuid()}/{sock}").unlink(missing_ok=True)
 
     def test_shell_syntax_and_user_install_uninstall(self) -> None:
         subprocess.run(["sh", "-n", str(ROOT / "install.sh")], check=True)
