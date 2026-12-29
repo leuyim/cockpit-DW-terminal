@@ -39,7 +39,7 @@ class TestCockpitDWTerminal(unittest.TestCase):
     def test_manifest_schema_and_strict_csp(self) -> None:
         manifest = json.loads((PLUGIN / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["name"], "dw-terminal")
-        self.assertEqual(manifest["version"], "1.2.1")
+        self.assertEqual(manifest["version"], "1.3.0")
         self.assertGreaterEqual(int(manifest["requires"]["cockpit"]), 180)
         csp = manifest["content-security-policy"]
         for req in (
@@ -441,12 +441,22 @@ console.log('VALIDATORS_AND_REDACTION_OK');
     def test_shell_syntax_and_user_install_uninstall(self) -> None:
         subprocess.run(["sh", "-n", str(ROOT / "install.sh")], check=True)
         subprocess.run(["sh", "-n", str(ROOT / "packaging" / "build-packages.sh")], check=True)
+        # Verify hard package dependencies & bundled systemd --user units
+        pkg_sh = (ROOT / "packaging" / "build-packages.sh").read_text(encoding="utf-8")
+        spec_txt = (ROOT / "packaging" / "cockpit-DW-terminal.spec").read_text(encoding="utf-8")
+        self.assertIn("Depends: cockpit, tmux, python3", pkg_sh)
+        self.assertIn("/usr/lib/systemd/user/dw-terminal-resurrect.service", pkg_sh)
+        self.assertIn("Requires:       tmux", spec_txt)
+        self.assertIn("Requires:       python3", spec_txt)
+        self.assertIn("/usr/lib/systemd/user/dw-terminal-resurrect.service", spec_txt)
+
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(os.environ)
             env["XDG_DATA_HOME"] = f"{tmp}/data"
             env["XDG_CONFIG_HOME"] = f"{tmp}/config"
+            # Boot persistence units are installed BY DEFAULT without --enable-boot-persist!
             subprocess.run(
-                [str(ROOT / "install.sh"), "--user", "--enable-boot-persist"],
+                [str(ROOT / "install.sh"), "--user", "--skip-deps"],
                 env=env,
                 check=True,
                 capture_output=True,
@@ -471,6 +481,15 @@ console.log('VALIDATORS_AND_REDACTION_OK');
                 capture_output=True,
             )
             self.assertFalse(target.exists())
+            self.assertFalse((sd_dir / "dw-terminal-resurrect.service").exists())
+
+            # --no-boot-persist opts out cleanly
+            subprocess.run(
+                [str(ROOT / "install.sh"), "--user", "--skip-deps", "--no-boot-persist"],
+                env=env,
+                check=True,
+                capture_output=True,
+            )
             self.assertFalse((sd_dir / "dw-terminal-resurrect.service").exists())
 
     def test_npm_audit_zero_vulnerabilities(self) -> None:

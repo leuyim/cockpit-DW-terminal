@@ -23,7 +23,8 @@
 
 ## Características Principales
 
-- **Persistencia tras reinicio del servidor (`v1.2.1`):** detección automática de reinicio mediante `/proc/sys/kernel/random/boot_id` e instantáneas atómicas `0600` (`~/.local/share/cockpit-dw-terminal/snapshot.json` + espejo `localStorage`, tope 512 KiB) que restauran sesiones `tmux`, ventanas, divisiones exactas por `window_id`, carpetas verificadas y vistas previas **sin secretos (redactadas) y sanitizadas**. Incluye soporte opcional `--enable-boot-persist` (`systemd --user` con `UMask=0077`). **Seguro (OWASP A04):** nunca auto-ejecuta comandos previos.
+- **Todo incluido y listo para usar (`v1.3.0`):** los paquetes `.deb` (`Depends: cockpit, tmux, python3`), `.rpm` (`Requires: tmux, python3`) y `./install.sh` **instalan automáticamente** `tmux`, `python3` y las unidades **`systemd --user`** de recuperación tras reinicio (`/usr/lib/systemd/user/` o `~/.config/systemd/user/`). Cero pasos manuales extra: todas las funciones quedan activas desde el primer instante.
+- **Persistencia tras reinicio del servidor:** detección automática mediante `/proc/sys/kernel/random/boot_id` e instantáneas atómicas `0600` (`snapshot.json` + espejo `localStorage`, tope 512 KiB) que restauran sesiones `tmux`, ventanas, divisiones exactas por `window_id`, carpetas verificadas y vistas previas **sin secretos (redactadas) y sanitizadas**. **Seguro (OWASP A04):** nunca auto-ejecuta comandos previos.
 - **Multiterminal por pestañas:** hasta **16 pestañas PTY activas en paralelo**, roles independientes por pestaña (`RO`/`USER`/`ADMIN`), punto azul de actividad no leída, **pool de 1 solo contexto WebGL activo** (sin agotar GPU), restauración automática al recargar y selector `< / >` en modo Roll-Up (`Alt+T` nueva, `Alt+W` desconectar sin matar `tmux`, `Alt+1..9` ir directo, `Alt+[`/`]` cambiar).
 - **Sesiones persistentes tipo `tmux` (no se cierran):** conectadas por PTY nativo de `cockpit-bridge` (fallback automático a `screen` o shell) con reconexión automática acotada (`1.5s`, `3s`, `6s`). Si cierras la pestaña o se corta el internet, tus procesos y paneles siguen vivos.
 - **Roll-Up / Zen Mode + Scrollback largo:** enrolla la barra y el panel lateral en una píldora flotante compacta (`F11`). Historial persistente de hasta **100,000 líneas**, búsqueda en vivo (`Ctrl+F`) y exportación `.log`.
@@ -41,24 +42,21 @@
 - **Multi-distro (Cockpit `180`–`362+`):** AlmaLinux, Rocky Linux, RHEL, Fedora, Ubuntu, Debian, openSUSE y Arch Linux.
 - **Endurecido con 15 ciclos OWASP Top 10 (`npm audit`: 0 vulnerabilidades):** cero `sh -c`, cero `shell=True` (auditado por AST), cero SSRF, `O_NOFOLLOW` + validación de propietario/permisos, redacción de secretos, protección contra `\r`, escape bracketed-paste, ReDoS y prototype pollution, y CSP estricta (`frame-src`/`media-src`/`worker-src 'none'`). Ver [SECURITY.md](SECURITY.md).
 
-## Instalación Rápida
+## Instalación Todo-en-Uno (Sin Pasos Manuales)
 
 ```bash
-# Instalar tmux (recomendado para sesiones persistentes)
-sudo dnf install -y tmux                 # AlmaLinux / Rocky / RHEL / Fedora
-sudo apt update && sudo apt install -y tmux  # Ubuntu / Debian
+# Opción 1 — Paquetes nativos (incluye cockpit, tmux, python3 y unidades systemd --user)
+sudo apt install ./cockpit-dw-terminal_*_all.deb       # Ubuntu / Debian
+sudo dnf install ./cockpit-DW-terminal-*.noarch.rpm    # AlmaLinux / Rocky / RHEL / Fedora
 
-# Instalar plugin
+# Opción 2 — Script directo (instala tmux + python3 + persistencia tras reinicio automáticamente)
 git clone https://github.com/leuyim/cockpit-DW-terminal.git
 cd cockpit-DW-terminal
-./install.sh --user                       # Sin sudo
-./install.sh --user --enable-boot-persist # Con restauración tras reinicio (systemd --user)
-# Opcional para restaurar antes de iniciar sesión:
-sudo loginctl enable-linger "$USER"
-# o: sudo ./install.sh --system
+./install.sh --user        # Sobrevive actualizaciones apt/dnf
+# o global: sudo ./install.sh --system
 ```
 
-También disponible en `.deb`, `.rpm` y `.tar.gz` desde [GitHub Releases](https://github.com/leuyim/cockpit-DW-terminal/releases/latest).
+> Opcional: para restaurar sesiones tras reiniciar incluso antes de iniciar sesión, ejecuta `sudo loginctl enable-linger "$USER"`. Disponible también `.tar.gz` en [GitHub Releases](https://github.com/leuyim/cockpit-DW-terminal/releases/latest).
 
 ## Licencia
 

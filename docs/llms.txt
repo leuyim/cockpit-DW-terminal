@@ -1,6 +1,6 @@
 # cockpit-DW-terminal
 
-> Multi-tab reboot-persistent `tmux`/PTY WebGL terminal plugin (`v1.2.1`) for Linux Cockpit (`180`–`362+`, AlmaLinux/Rocky/RHEL/Fedora/Ubuntu/Debian/openSUSE/Arch) — **Developed by [Dim Works](https://www.dimworks.org)**. Zero-CDN Rollup bundle (`463 KB`), server-reboot snapshot resurrection (`boot_id` + atomic `0600` + secret redaction + `O_NOFOLLOW` + optional `systemd --user`), single-active-WebGL pooling, per-tab roles, smart mouse & copy/paste, roll-up zen toolbar, 8 TrueColor themes, 6 languages with 100% key parity, 15-cycle OWASP Top 10 hardening (`0` npm audit vulns), MIT License.
+> All-in-one multi-tab reboot-persistent `tmux`/PTY WebGL terminal plugin (`v1.3.0`) for Linux Cockpit (`180`–`362+`, AlmaLinux/Rocky/RHEL/Fedora/Ubuntu/Debian/openSUSE/Arch) — **Developed by [Dim Works](https://www.dimworks.org)**. `.deb`/`.rpm` and `install.sh` automatically install `tmux`, `python3`, and `systemd --user` reboot recovery units so 100% of features work out of the box. Zero-CDN Rollup bundle (`463 KB`), 15-cycle OWASP Top 10 hardening (`0` npm audit vulns), MIT License.
 
 ## Key Capabilities
 - Server-reboot session persistence via `/proc/sys/kernel/random/boot_id` detection and `0600` atomic snapshots restoring sessions, windows, exact `window_id` splits/layouts, verified working directories, and ANSI-sanitized scrollback previews (never auto-executes commands).
@@ -12,11 +12,10 @@
 - Zero-CDN Rollup bundle (`xterm.js` v5 + WebGL/Canvas + Fit + Search + WebLinks), no Node.js required on servers.
 - 8 TrueColor themes & 6 languages with 100% key parity (`en`, `es`, `pt`, `fr`, `de`, `it`).
 
-## Install
-- Per-user: `./install.sh --user`
-- Per-user with boot persistence: `./install.sh --user --enable-boot-persist` (+ optional `sudo loginctl enable-linger "$USER"`)
-- System-wide: `sudo ./install.sh --system`
-- Packages: `.deb`, `.rpm`, `.tar.gz` on [GitHub Releases](https://github.com/leuyim/cockpit-DW-terminal/releases/latest)
+## Install (All-In-One — Zero Manual Steps)
+- `.deb`: `sudo apt install ./cockpit-dw-terminal_*_all.deb` (hard-requires `cockpit, tmux, python3`, installs `/usr/lib/systemd/user/` units)
+- `.rpm`: `sudo dnf install ./cockpit-DW-terminal-*.noarch.rpm` (hard-requires `cockpit, tmux, python3`, installs `/usr/lib/systemd/user/` units)
+- Script: `./install.sh --user` or `sudo ./install.sh --system` (auto-installs `tmux` & `python3` and enables reboot persistence by default)
 
 ## Links
 - [GitHub Repository](https://github.com/leuyim/cockpit-DW-terminal)

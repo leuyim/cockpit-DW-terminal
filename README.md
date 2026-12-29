@@ -23,10 +23,10 @@
 
 ## Why `cockpit-DW-terminal`?
 
-Cockpit's default terminal closes when your browser tab disconnects or network drops, forces memorizing `tmux` shortcuts, and fights mouse selection vs copy/paste. **DW Terminal v1.2.1** solves all of it in a single **zero-CDN, Rollup-bundled (`463 KB`)** plugin requiring **no Node.js runtime** on target servers — hardened through **15 OWASP Top 10 review→fix→verify cycles** (`npm audit`: **0 vulnerabilities**), **server-reboot-surviving session persistence**, and **Developed by Dim Works** branding inside the UI.
+Cockpit's default terminal closes when your browser tab disconnects or network drops, forces memorizing `tmux` shortcuts, and fights mouse selection vs copy/paste. **DW Terminal v1.3.0** solves all of it in a single **all-in-one, zero-CDN, Rollup-bundled (`463 KB`)** package — **auto-installing `tmux`, `python3`, and server-reboot persistence (`systemd --user`)** so every single feature works out of the box with zero manual setup, hardened through **15 OWASP Top 10 cycles** (`npm audit`: **0 vulnerabilities**), and **Developed by Dim Works**.
 
 ### Highlights
-- **Server-Reboot Session Persistence:** Automatic reboot detection via `/proc/sys/kernel/random/boot_id` and `0600` atomic snapshots (`~/.local/share/cockpit-dw-terminal/snapshot.json` + `localStorage` mirror, 512 KiB cap) save your `tmux` sessions, windows, exact `window_id` splits/layouts, verified working directories, and **secret-redacted, ANSI-sanitized** scrollback previews — restoring everything automatically after a server reboot (with optional `--enable-boot-persist` `systemd --user` units). **OWASP A04 safe:** never auto-executes previous shell commands!
+- **All-In-One Packaged Setup (`v1.3.0`):** `.deb` (`Depends: cockpit, tmux, python3`), `.rpm` (`Requires: tmux, python3`), and `./install.sh` **automatically install** `tmux`, `python3`, and the **`systemd --user` reboot recovery units** (`/usr/lib/systemd/user/` or `~/.config/systemd/user/`) so 100% of features work immediately on install — zero manual extra steps!
 - **Multi-Tab Concurrent Terminals:** Open up to **16 simultaneous live PTY tabs** with independent per-tab roles (`RO`/`USER`/`ADMIN`), unread activity indicator dots on background tabs, **single-active-WebGL context pooling** (zero GPU context exhaustion), automatic tab restoration across reloads, and Zen Roll-Up `< / >` tab switcher (`Alt+T` new, `Alt+W` detach, `Alt+1..9` jump, `Alt+[`/`]` cycle). Closing a tab only **detaches** — your `tmux` session stays alive!
 - **Persistent Sessions (Never Lose Work):** Backed by `tmux` (with automatic fallback to `screen` or login shell) over native Cockpit PTY channels with bounded auto-reconnect backoff (`1.5s`, `3s`, `6s`). Close your tab, reload, or drop Wi-Fi — your processes and scrollback stay alive.
 - **Roll-Up / Zen Collapse + Long Scrollback:** Collapse the sidebar or roll up the entire toolbar into a compact floating pill (`32 px`, `F11`). Configurable scrollback up to **100,000 lines** with inline search (`Ctrl+F`, case/regex) and 1-click `.log` export.
@@ -47,43 +47,34 @@ Cockpit's default terminal closes when your browser tab disconnects or network d
 
 ---
 
-## Multi-Distro Support & Quick Install
+## All-In-One Install (Everything Included)
 
-Works across **Cockpit `180`–`362+`** on AlmaLinux, Rocky Linux, RHEL, Fedora, Ubuntu, Debian, openSUSE, and Arch Linux.
+Works across **Cockpit `180`–`362+`** on AlmaLinux, Rocky Linux, RHEL, Fedora, Ubuntu, Debian, openSUSE, and Arch Linux. **`tmux`, `python3`, the WebGL bundle, and server-reboot recovery (`systemd --user`) are automatically installed and enabled in one step.**
 
-### 1. Install `tmux` (recommended for persistent sessions)
+### Option 1 — Native Packages (Recommended)
+Download the latest release from [GitHub Releases](https://github.com/leuyim/cockpit-DW-terminal/releases/latest):
+
 ```bash
-# AlmaLinux / Rocky Linux / RHEL / Fedora
-sudo dnf install -y tmux
+# Ubuntu / Debian (pulls cockpit, tmux, python3 & installs systemd --user units)
+sudo apt install ./cockpit-dw-terminal_*_all.deb
 
-# Ubuntu / Debian
-sudo apt update && sudo apt install -y tmux
-
-# openSUSE
-sudo zypper install -y tmux
-
-# Arch Linux
-sudo pacman -S --noconfirm tmux
+# AlmaLinux / Rocky Linux / RHEL / Fedora (pulls cockpit, tmux, python3 & systemd --user units)
+sudo dnf install ./cockpit-DW-terminal-*.noarch.rpm
 ```
 
-### 2. Install the plugin
+### Option 2 — One-Step Script (Auto-installs `tmux` + `python3` + Boot Persistence)
 ```bash
 git clone https://github.com/leuyim/cockpit-DW-terminal.git
 cd cockpit-DW-terminal
 
-# Per-user (no sudo, survives apt/dnf upgrades)
+# Per-user (survives apt/dnf upgrades, enables reboot recovery automatically)
 ./install.sh --user
-
-# Per-user WITH automatic server-reboot systemd --user snapshot/restore units
-./install.sh --user --enable-boot-persist
-# Optional: restore on boot even before logging in
-sudo loginctl enable-linger "$USER"
 
 # Or system-wide
 sudo ./install.sh --system
 ```
 
-Or install prebuilt `.deb` / `.rpm` / `.tar.gz` packages from [GitHub Releases](https://github.com/leuyim/cockpit-DW-terminal/releases/latest).
+> Optional: to auto-restore `tmux` sessions on server boot even before your first SSH/Cockpit login, run `sudo loginctl enable-linger "$USER"`. Pass `--no-boot-persist` or `--skip-deps` only if you explicitly want to opt out.
 
 ---
 

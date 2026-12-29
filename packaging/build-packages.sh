@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-VERSION="${1:-1.2.1}"
+VERSION="${1:-1.3.0}"
 VERSION="${VERSION#v}"
 case "$VERSION" in
   ""|*[!0-9A-Za-z._+-]*)
@@ -47,22 +47,61 @@ echo "Built: $DIST_DIR/${PKG_NAME}-${VERSION}.tar.gz"
 # 2. Debian/Ubuntu package (.deb)
 if command -v dpkg-deb >/dev/null 2>&1; then
   STAGE_DEB="$DIST_DIR/deb_stage"
-  mkdir -p "$STAGE_DEB/DEBIAN" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/dist" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/bin"
+  mkdir -p "$STAGE_DEB/DEBIAN" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/dist" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/bin" "$STAGE_DEB/usr/lib/systemd/user"
   cat > "$STAGE_DEB/DEBIAN/control" <<EOF
 Package: ${DEB_PKG_NAME}
 Version: ${VERSION}
 Section: admin
 Priority: optional
 Architecture: all
-Depends: cockpit
-Recommends: tmux, python3
+Depends: cockpit, tmux, python3
 Maintainer: Dim Works <https://www.dimworks.org>
 Homepage: https://leuyim.github.io/cockpit-DW-terminal/
 Description: Multi-tab persistent tmux/PTY WebGL terminal plugin for Linux Cockpit
- Zero-CDN, Rollup-bundled Cockpit terminal plugin with reboot-surviving tmux
- snapshots, smart mouse and copy/paste, roll-up zen toolbar, RO/USER/ADMIN
- roles, 8 themes, 6 languages, and OWASP Top 10 hardening.
+ Zero-CDN, Rollup-bundled Cockpit terminal plugin developed by Dim Works with
+ bundled tmux/python3 dependencies, reboot-surviving tmux snapshots, smart
+ mouse and copy/paste, roll-up zen toolbar, RO/USER/ADMIN roles, 8 themes,
+ 6 languages, and 15-cycle OWASP Top 10 hardening.
 EOF
+  cat > "$STAGE_DEB/usr/lib/systemd/user/dw-terminal-resurrect.service" <<EOF
+[Unit]
+Description=Restore cockpit-DW-terminal tmux sessions after server reboot
+After=network.target
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/env python3 /usr/share/cockpit/${PLUGIN_DIR}/bin/dw-terminal-resurrect.py --restore
+RemainAfterExit=yes
+
+[Install]
+WantedBy=default.target
+EOF
+  cat > "$STAGE_DEB/usr/lib/systemd/user/dw-terminal-snapshot.service" <<EOF
+[Unit]
+Description=Save cockpit-DW-terminal tmux snapshot for server-reboot recovery
+
+[Service]
+Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+ExecStart=/usr/bin/env python3 /usr/share/cockpit/${PLUGIN_DIR}/bin/dw-terminal-resurrect.py --save
+EOF
+  cat > "$STAGE_DEB/usr/lib/systemd/user/dw-terminal-snapshot.timer" <<EOF
+[Unit]
+Description=Periodically snapshot cockpit-DW-terminal tmux sessions
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  chmod 644 "$STAGE_DEB/usr/lib/systemd/user/dw-terminal-resurrect.service" \
+            "$STAGE_DEB/usr/lib/systemd/user/dw-terminal-snapshot.service" \
+            "$STAGE_DEB/usr/lib/systemd/user/dw-terminal-snapshot.timer"
   cp "$REPO_ROOT/${PLUGIN_DIR}/manifest.json" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/"
   cp "$REPO_ROOT/${PLUGIN_DIR}/index.html" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/"
   cp "$REPO_ROOT/${PLUGIN_DIR}/index.css" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/"
