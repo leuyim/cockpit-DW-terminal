@@ -1,0 +1,60 @@
+<div align="center">
+
+# cockpit-DW-terminal
+
+**Terminal CLI persistente (`tmux`/PTY) con WebGL para [Linux Cockpit](https://cockpit-project.org/) — hecho por [Dim Works](https://www.dimworks.org).**
+
+[![CI](https://github.com/leuyim/cockpit-DW-terminal/actions/workflows/test.yml/badge.svg)](https://github.com/leuyim/cockpit-DW-terminal/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/leuyim/cockpit-DW-terminal?sort=semver)](https://github.com/leuyim/cockpit-DW-terminal/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Cockpit](https://img.shields.io/badge/Cockpit-180%E2%80%93362%2B-0ea5e9.svg)](https://cockpit-project.org/)
+[![Zero-CDN](https://img.shields.io/badge/Bundle-Rollup_Zero--CDN-38bdf8.svg)](rollup.config.mjs)
+[![Security](https://img.shields.io/badge/OWASP_Top_10-Hardened-22c55e.svg)](SECURITY.md)
+
+[English](README.md) · **Español** · [Sitio Web](https://leuyim.github.io/cockpit-DW-terminal/)
+
+<br>
+
+![Vista previa DW Terminal](docs/social-preview.png)
+
+</div>
+
+---
+
+## Características Principales
+
+- **Sesiones persistentes tipo `tmux` (no se cierran):** conectadas por PTY nativo de `cockpit-bridge` (fallback automático a `screen` o shell). Si cierras la pestaña o se corta el internet, tus procesos y paneles siguen vivos.
+- **Roll-Up / Zen Mode + Scrollback largo:** enrolla la barra y el panel lateral en una píldora flotante compacta (`F11`). Historial persistente de hasta **50,000 líneas**, búsqueda en vivo (`Ctrl+F`) y exportación `.log`.
+- **Bundle Rollup ultra liviano (zero-CDN, `436 KB`):** `xterm.js` v5 + `WebGL` (fallback automático a Canvas) + `Fit` + `Search` + `WebLinks`. Cero Node.js requerido en servidores destino.
+- **Mouse + Copiar/Pegar sin peleas:**
+  - **`Ctrl+C` inteligente:** copia si hay selección; si no, envía `SIGINT`.
+  - **Copiar al seleccionar** (estilo PuTTY) y **clic derecho configurable** (menú contextual o pegado directo).
+  - **Switch de modo Mouse** (`Copia libre` / `Tmux/App`) y soporte **OSC 52** (tope de 2 MiB) + fallback HTTP.
+  - **Pegado seguro** (sin saltos de línea) y confirmación automática para pegados multilínea.
+- **Control de roles (`RO` / `USER` / `ADMIN`):**
+  - `RO` (**Solo lectura**): bloquea teclado, pegado y mutaciones, y conecta con `tmux attach-session -r`.
+  - `USER`: usuario autenticado de Cockpit.
+  - `ADMIN (sudo)`: habilitado solo si la sesión de Cockpit tiene privilegios administrativos.
+- **8 temas TrueColor y 6 idiomas (`EN`/`ES`/`PT`/`FR`/`DE`/`IT`)** guardados por usuario.
+- **Multi-distro (Cockpit `180`–`362+`):** AlmaLinux, Rocky Linux, RHEL, Fedora, Ubuntu, Debian, openSUSE y Arch Linux.
+- **OWASP Top 10:** cero `sh -c`, arreglos `argv` estrictos, validación regex de nombres de sesión y CSP estricta. Ver [SECURITY.md](SECURITY.md).
+
+## Instalación Rápida
+
+```bash
+# Instalar tmux (recomendado para sesiones persistentes)
+sudo dnf install -y tmux                 # AlmaLinux / Rocky / RHEL / Fedora
+sudo apt update && sudo apt install -y tmux  # Ubuntu / Debian
+
+# Instalar plugin
+git clone https://github.com/leuyim/cockpit-DW-terminal.git
+cd cockpit-DW-terminal
+./install.sh --user        # Sin sudo
+# o: sudo ./install.sh --system
+```
+
+También disponible en `.deb`, `.rpm` y `.tar.gz` desde [GitHub Releases](https://github.com/leuyim/cockpit-DW-terminal/releases/latest).
+
+## Licencia
+
+MIT — © 2026 [Dim Works](https://www.dimworks.org) / Oliver Leuyim Angel ([@leuyim](https://github.com/leuyim)).

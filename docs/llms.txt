@@ -1,0 +1,22 @@
+# cockpit-DW-terminal
+
+> Persistent `tmux`/PTY WebGL terminal plugin for Linux Cockpit (`180`–`362+`, AlmaLinux/Rocky/RHEL/Fedora/Ubuntu/Debian/openSUSE/Arch) built by [Dim Works](https://www.dimworks.org). Zero-CDN Rollup bundle (`436 KB`), smart mouse & copy/paste, roll-up zen toolbar, `RO`/`USER`/`ADMIN` role modes, 8 TrueColor themes, 6 languages, OWASP Top 10 hardened, MIT License.
+
+## Key Capabilities
+- Persistent `tmux` sessions (fallback to `screen` or login shell) over Cockpit native PTY channels.
+- Roll-up zen toolbar (`F11` floating pill) + collapsible session sidebar + up to 50,000-line scrollback + inline search (`Ctrl+F`) + `.log` export.
+- Smart `Ctrl+C`, Copy-on-Select (PuTTY style), configurable Right-Click (context menu / direct paste), Mouse mode toggle (Free Copy / Tmux), OSC 52 (2 MiB capped), multi-line paste confirmation guard.
+- Role-based access modes: `RO` (Read-Only hard lock + `tmux attach-session -r`), `USER`, `ADMIN (sudo)` gated by `cockpit.permission({ admin: true })`.
+- Zero-CDN Rollup bundle (`xterm.js` v5 + WebGL/Canvas + Fit + Search + WebLinks), no Node.js required on servers.
+- 8 TrueColor themes & 6 languages (`en`, `es`, `pt`, `fr`, `de`, `it`).
+
+## Install
+- Per-user: `./install.sh --user`
+- System-wide: `sudo ./install.sh --system`
+- Packages: `.deb`, `.rpm`, `.tar.gz` on [GitHub Releases](https://github.com/leuyim/cockpit-DW-terminal/releases/latest)
+
+## Links
+- [GitHub Repository](https://github.com/leuyim/cockpit-DW-terminal)
+- [Project Landing Page](https://leuyim.github.io/cockpit-DW-terminal/)
+- [Dim Works Open Source Hub](https://leuyim.github.io/)
+- [Dim Works Website](https://www.dimworks.org)

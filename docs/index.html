@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cockpit-DW-terminal v1.0.0 — Persistent tmux/PTY WebGL Terminal for Linux Cockpit | Dim Works</title>
+  <meta name="description" content="Zero-CDN Rollup-bundled persistent tmux/PTY WebGL terminal plugin for Linux Cockpit (AlmaLinux, Rocky, RHEL, Fedora, Ubuntu, Debian, openSUSE, Arch). Smart mouse &amp; copy/paste, roll-up zen toolbar, RO/USER/ADMIN roles, 8 themes, 6 languages, OWASP Top 10 hardened.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta name="author" content="Dim Works — Oliver Leuyim Angel">
+  <link rel="canonical" href="https://leuyim.github.io/cockpit-DW-terminal/">
+  <link rel="alternate" type="text/markdown" href="https://leuyim.github.io/cockpit-DW-terminal/llms.txt" title="cockpit-DW-terminal LLM Context">
+  <meta property="og:title" content="cockpit-DW-terminal v1.0.0 — Persistent tmux WebGL Terminal for Cockpit">
+  <meta property="og:description" content="Persistent tmux sessions, smart mouse &amp; copy/paste, OSC 52, roll-up zen bar, RO/USER/ADMIN roles, 8 themes, 6 languages, zero-CDN Rollup bundle.">
+  <meta property="og:url" content="https://leuyim.github.io/cockpit-DW-terminal/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="cockpit-DW-terminal by Dim Works">
+  <meta property="og:image" content="https://leuyim.github.io/cockpit-DW-terminal/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="cockpit-DW-terminal v1.0.0 — Linux Cockpit tmux Terminal">
+  <meta name="twitter:description" content="Zero-CDN persistent tmux/PTY WebGL terminal plugin for AlmaLinux, Ubuntu, Debian, Fedora, and more. Built by Dim Works.">
+  <meta name="twitter:image" content="https://leuyim.github.io/cockpit-DW-terminal/social-preview.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": ["SoftwareApplication", "SoftwareSourceCode"],
+        "@id": "https://leuyim.github.io/cockpit-DW-terminal/#software",
+        "name": "cockpit-DW-terminal",
+        "softwareVersion": "1.0.0",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Linux (AlmaLinux, Rocky Linux, RHEL, Fedora, Ubuntu, Debian, openSUSE, Arch)",
+        "url": "https://leuyim.github.io/cockpit-DW-terminal/",
+        "codeRepository": "https://github.com/leuyim/cockpit-DW-terminal",
+        "downloadUrl": "https://github.com/leuyim/cockpit-DW-terminal/releases/latest",
+        "license": "https://opensource.org/licenses/MIT",
+        "programmingLanguage": ["JavaScript"],
+        "screenshot": "https://leuyim.github.io/cockpit-DW-terminal/social-preview.png",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "author": {
+          "@type": "Organization",
+          "name": "Dim Works",
+          "url": "https://www.dimworks.org",
+          "founder": {
+            "@type": "Person",
+            "name": "Oliver Leuyim Angel",
+            "alternateName": "leuyim",
+            "sameAs": ["https://github.com/leuyim", "https://leuyim.github.io/"]
+          }
+        },
+        "featureList": [
+          "Persistent tmux/screen/PTY sessions that survive disconnects and reloads",
+          "Zero-CDN Rollup-bundled xterm.js v5 with WebGL renderer (Canvas fallback)",
+          "Smart Ctrl+C, Copy-on-Select, Right-Click toggle, OSC 52, and multi-line paste guard",
+          "Roll-up zen toolbar (F11 floating pill) and up to 50,000-line scrollback with .log export",
+          "RO / USER / ADMIN role-based access modes integrated with Cockpit permissions",
+          "8 TrueColor themes, 6 languages, and OWASP Top 10 hardening"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://leuyim.github.io/cockpit-DW-terminal/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Which Linux distributions and Cockpit versions are supported?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "cockpit-DW-terminal supports Cockpit 180 through 362+ on AlmaLinux, Rocky Linux, RHEL, Fedora, Ubuntu, Debian, openSUSE, and Arch Linux, shipping .deb, .rpm, and .tar.gz packages."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do copy/paste and mouse selection work with tmux?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "DW Terminal adds a 1-click Mouse Mode toggle (Free Copy vs Tmux/App), Smart Ctrl+C (copies selection when active, otherwise sends SIGINT), Copy-on-Select, configurable Right-Click (context menu or direct paste), OSC 52 clipboard support, HTTP execCommand fallback, and a multi-line paste confirmation guard."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does it require Node.js or internet access on target servers?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. The frontend is pre-bundled with Rollup into a single minified zero-CDN file (dw-terminal.min.js) committed right inside the repo and packages."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does the Read-Only (RO) role work?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "RO mode attaches via tmux attach-session -r and hard-locks keyboard input, paste actions, and all mutating tmux controls in the UI and driver layer."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    :root { --bg:#0b1220; --surface:#111c32; --surface-2:#172542; --border:#243554; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#34d399; --radius:12px; --maxw:1080px; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:radial-gradient(circle at top right,#162849 0%,var(--bg) 42%); color:var(--text); line-height:1.6; }
+    a { color:var(--accent); text-decoration:none; }
+    a:hover { text-decoration:underline; }
+    .wrap { max-width:var(--maxw); margin:0 auto; padding:0 20px; }
+    header { border-bottom:1px solid var(--border); background:rgba(11,18,32,0.92); position:sticky; top:0; z-index:10; backdrop-filter:blur(8px); }
+    .nav { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px 0; flex-wrap:wrap; }
+    .brand { font-weight:700; color:#fff; font-size:1.05rem; }
+    .brand span { color:var(--accent); }
+    .nav-links { display:flex; gap:18px; font-size:0.92rem; flex-wrap:wrap; }
+    .nav-links a { color:var(--muted); }
+    .nav-links a:hover { color:#fff; }
+    .hero { padding:44px 0 28px; }
+    .badges { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+    .badge { font-size:0.78rem; font-weight:600; padding:4px 10px; border-radius:999px; border:1px solid var(--border); background:var(--surface); color:var(--accent); }
+    .badge.ok { color:var(--ok); }
+    h1 { font-size:clamp(1.9rem,3.8vw,2.7rem); line-height:1.15; margin:0 0 14px; color:#fff; }
+    .lead { font-size:1.08rem; color:#cbd5e1; max-width:820px; margin:0 0 22px; }
+    .cta-row { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:26px; }
+    .btn { display:inline-block; padding:10px 18px; border-radius:8px; font-weight:600; font-size:0.94rem; border:1px solid var(--border); background:var(--surface); color:#fff; }
+    .btn.primary { background:var(--accent); color:#061221; border-color:var(--accent); }
+    .btn:hover { text-decoration:none; filter:brightness(1.08); }
+    .shot { margin:0; border-radius:var(--radius); overflow:hidden; border:1px solid var(--border); }
+    .shot img { width:100%; height:auto; display:block; }
+    section { padding:32px 0; border-top:1px solid rgba(36,53,84,0.55); }
+    h2 { font-size:1.45rem; color:#fff; margin:0 0 14px; }
+    .table-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:var(--radius); }
+    table { width:100%; border-collapse:collapse; background:var(--surface); font-size:0.92rem; }
+    th, td { padding:12px 14px; border-bottom:1px solid var(--border); text-align:left; }
+    th { background:var(--surface-2); color:#fff; }
+    tr:last-child td { border-bottom:0; }
+    pre { background:#070d18; border:1px solid var(--border); border-radius:10px; padding:16px; overflow-x:auto; font-size:0.88rem; color:#e2e8f0; }
+    details { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px 16px; margin-bottom:10px; }
+    summary { cursor:pointer; font-weight:600; color:#fff; }
+    details p { margin:10px 0 0; color:#cbd5e1; font-size:0.94rem; }
+    .es-box { background:var(--surface); border-left:4px solid var(--accent); border-radius:8px; padding:16px 18px; color:#cbd5e1; }
+    footer { border-top:1px solid var(--border); padding:26px 0 38px; color:var(--muted); font-size:0.88rem; }
+    .footer-links { display:flex; gap:18px; flex-wrap:wrap; margin-bottom:8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="https://leuyim.github.io/cockpit-DW-terminal/">cockpit-<span>DW-terminal</span> v1.0.0</a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#features">Features</a>
+        <a href="#install">Install</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/leuyim/cockpit-DW-terminal">GitHub</a>
+        <a href="https://github.com/leuyim/cockpit-DW-terminal/releases/latest">Releases</a>
+        <a href="https://leuyim.github.io/">Dim Works Open Source Hub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" style="border-top:0;">
+      <div class="badges">
+        <span class="badge ok">v1.0.0 Latest</span>
+        <span class="badge">Cockpit 180–362+</span>
+        <span class="badge">Rollup Zero-CDN</span>
+        <span class="badge">WebGL + tmux</span>
+        <span class="badge">OWASP Top 10</span>
+        <span class="badge">MIT License</span>
+      </div>
+      <h1>Persistent <code>tmux</code>/PTY WebGL Terminal Plugin for Linux Cockpit</h1>
+      <p class="lead"><strong>cockpit-DW-terminal</strong> is a zero-CDN, Rollup-bundled terminal plugin built by <a href="https://www.dimworks.org">Dim Works</a> for AlmaLinux, Rocky, RHEL, Fedora, Ubuntu, Debian, openSUSE, and Arch Linux. Keep sessions alive forever, roll up the UI into a zen pill, customize 8 TrueColor themes, switch <code>RO/USER/ADMIN</code> roles, and copy/paste effortlessly.</p>
+      <div class="cta-row">
+        <a class="btn primary" href="https://github.com/leuyim/cockpit-DW-terminal">View on GitHub</a>
+        <a class="btn" href="https://github.com/leuyim/cockpit-DW-terminal/releases/latest">Download .deb / .rpm</a>
+        <a class="btn" href="https://leuyim.github.io/cockpit-DW-terminal/llms.txt">llms.txt</a>
+        <a class="btn" href="https://leuyim.github.io/">Dim Works Hub</a>
+      </div>
+      <figure class="shot">
+        <img src="social-preview.png" width="1280" height="640" alt="cockpit-DW-terminal persistent tmux WebGL terminal preview for Linux Cockpit built by Dim Works">
+      </figure>
+    </section>
+
+    <section id="features">
+      <h2>Feature Matrix</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Area</th><th>cockpit-DW-terminal v1.0.0</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Persistence</strong></td><td><code>tmux</code> sessions (fallback <code>screen</code> / login shell) surviving browser closes &amp; disconnects</td></tr>
+            <tr><td><strong>Performance</strong></td><td>Rollup single minified bundle (<code>436 KB</code>), WebGL <code>xterm.js</code> v5 (Canvas fallback), zero CDN</td></tr>
+            <tr><td><strong>Roll-Up &amp; Scrollback</strong></td><td>Floating zen pill (<code>F11</code>), collapsible sidebar, up to 50,000 lines, inline search &amp; <code>.log</code> export</td></tr>
+            <tr><td><strong>Mouse &amp; Copy/Paste</strong></td><td>Smart <code>Ctrl+C</code>, Copy-on-Select, Right-Click toggle, Mouse mode switch, OSC 52, HTTP fallback, multi-line guard</td></tr>
+            <tr><td><strong>Roles &amp; Security</strong></td><td><code>RO</code> (hard lock + <code>attach -r</code>) / <code>USER</code> / <code>ADMIN</code>, zero <code>sh -c</code>, strict CSP, OWASP Top 10</td></tr>
+            <tr><td><strong>Appearance &amp; i18n</strong></td><td>8 TrueColor themes &amp; 6 languages (<code>EN/ES/PT/FR/DE/IT</code>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="install">
+      <h2>Multi-Distro Quick Install</h2>
+      <pre><code># 1. Optional (recommended): install tmux
+sudo dnf install -y tmux                     # AlmaLinux / Rocky / RHEL / Fedora
+sudo apt update && sudo apt install -y tmux  # Ubuntu / Debian
+
+# 2. Install plugin
+git clone https://github.com/leuyim/cockpit-DW-terminal.git
+cd cockpit-DW-terminal
+./install.sh --user      # or: sudo ./install.sh --system</code></pre>
+    </section>
+
+    <section id="faq">
+      <h2>Frequently Asked Questions</h2>
+      <details open><summary>Which Linux distributions and Cockpit versions are supported?</summary><p>Cockpit 180 through 362+ on AlmaLinux, Rocky Linux, RHEL, Fedora, Ubuntu, Debian, openSUSE, and Arch Linux, shipping <code>.deb</code>, <code>.rpm</code>, and <code>.tar.gz</code> packages.</p></details>
+      <details><summary>How do copy/paste and mouse selection work with tmux?</summary><p>Includes a 1-click Mouse Mode toggle (Free Copy vs Tmux/App), Smart <code>Ctrl+C</code>, Copy-on-Select, configurable Right-Click (context menu or direct paste), OSC 52 clipboard support, HTTP fallback, and a multi-line paste confirmation guard.</p></details>
+      <details><summary>Does it require Node.js or internet access on target servers?</summary><p>No. The frontend is pre-bundled with Rollup into a single minified zero-CDN file (<code>dw-terminal.min.js</code>).</p></details>
+      <details><summary>How does the Read-Only (RO) role work?</summary><p>RO mode attaches via <code>tmux attach-session -r</code> and hard-locks keyboard input, paste actions, and all mutating tmux controls.</p></details>
+    </section>
+
+    <section>
+      <h2>Resumen en Espa&ntilde;ol</h2>
+      <div class="es-box"><strong>cockpit-DW-terminal v1.0.0</strong> es una terminal CLI persistente (<code>tmux</code>/PTY) con WebGL para <strong>Linux Cockpit</strong> (AlmaLinux, Rocky, RHEL, Fedora, Ubuntu, Debian, openSUSE y Arch), desarrollada por <a href="https://www.dimworks.org">Dim Works</a> bajo licencia MIT. Bundle <strong>Rollup zero-CDN</strong>, modo <em>roll-up</em> (<code>F11</code>), scrollback de 50,000 l&iacute;neas, roles <code>RO/USER/ADMIN</code>, 8 temas, 6 idiomas y copiar/pegar inteligente con mouse y OSC 52.</div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="footer-links">
+        <a href="https://leuyim.github.io/">Dim Works Open Source Hub</a>
+        <a href="https://github.com/leuyim/cockpit-DW-terminal">GitHub</a>
+        <a href="https://github.com/leuyim/cockpit-DW-terminal/releases/latest">Releases</a>
+        <a href="https://leuyim.github.io/cockpit-DW-terminal/llms.txt">llms.txt</a>
+        <a href="https://leuyim.github.io/cockpit-DW-terminal/sitemap.xml">sitemap.xml</a>
+        <a href="https://www.dimworks.org">dimworks.org</a>
+      </div>
+      <p style="margin:0;">&copy; 2026 Dim Works &middot; Oliver Leuyim Angel (<a href="https://github.com/leuyim">@leuyim</a>) &middot; MIT License.</p>
+    </div>
+  </footer>
+</body>
+</html>

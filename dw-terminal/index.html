@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DW Terminal — Cockpit Persistent tmux/PTY</title>
+  <link rel="stylesheet" href="dist/xterm.css">
+  <link rel="stylesheet" href="index.css">
+  <script src="../base1/cockpit.js"></script>
+</head>
+<body>
+  <div id="dw-app" class="dw-app">
+    <aside id="dw-sidebar" class="dw-sidebar" aria-label="Sessions">
+      <div class="dw-sidebar-head">
+        <span id="lbl-sessions" class="dw-sidebar-title">Sessions</span>
+        <button id="btn-refresh-sessions" class="dw-icon-btn" type="button" title="Refresh">&#x21bb;</button>
+      </div>
+      <form id="form-new-session" class="dw-new-session" autocomplete="off">
+        <input id="input-session-name" type="text" maxlength="48" placeholder="session-name" aria-label="New session name">
+        <button id="btn-create-session" type="submit" class="dw-btn dw-btn-accent">Create</button>
+      </form>
+      <div id="session-list" class="dw-session-list" role="list"></div>
+      <div class="dw-sidebar-foot">
+        <span id="backend-badge" class="dw-pill">…</span>
+        <span id="renderer-badge" class="dw-pill">canvas</span>
+      </div>
+    </aside>
+
+    <div class="dw-main">
+      <header id="dw-toolbar" class="dw-toolbar">
+        <div class="dw-tb-group">
+          <button id="btn-toggle-sidebar" class="dw-btn" type="button" title="Toggle sidebar">&#9776;</button>
+          <span id="active-session-label" class="dw-active-session">main</span>
+          <span id="conn-dot" class="dw-dot" title="Status"></span>
+        </div>
+
+        <div class="dw-tb-group">
+          <select id="select-role" class="dw-select" aria-label="Role">
+            <option value="user">User</option>
+            <option value="ro">Read-Only</option>
+            <option value="admin">Admin (sudo)</option>
+          </select>
+          <button id="btn-mouse-mode" class="dw-btn" type="button">Mouse: Free Copy</button>
+          <button id="btn-copy-sel" class="dw-btn" type="button">Copy</button>
+          <button id="btn-paste" class="dw-btn" type="button">Paste</button>
+          <button id="btn-search-toggle" class="dw-btn" type="button">Search</button>
+        </div>
+
+        <div class="dw-tb-group">
+          <button id="btn-split-h" class="dw-btn dw-tmux-only" type="button">Split H</button>
+          <button id="btn-split-v" class="dw-btn dw-tmux-only" type="button">Split V</button>
+          <button id="btn-new-win" class="dw-btn dw-tmux-only" type="button">+Win</button>
+          <button id="btn-export-log" class="dw-btn" type="button">Export .log</button>
+          <button id="btn-settings" class="dw-btn" type="button">Settings</button>
+          <button id="btn-rollup" class="dw-btn" type="button" title="Roll up">&#x25b2;</button>
+        </div>
+      </header>
+
+      <div id="dw-rollup-pill" class="dw-rollup-pill hidden">
+        <span id="pill-session">main</span>
+        <span id="pill-role" class="dw-pill">USER</span>
+        <span id="pill-backend" class="dw-pill">tmux</span>
+        <button id="btn-expand" class="dw-btn dw-btn-accent" type="button">&#x25bc; Expand</button>
+      </div>
+
+      <div id="banner-ro" class="dw-banner dw-banner-warn hidden"></div>
+      <div id="banner-tmux" class="dw-banner dw-banner-info hidden">
+        <span id="banner-tmux-text"></span>
+        <code id="banner-tmux-cmd"></code>
+        <button id="btn-copy-tmux-cmd" class="dw-btn" type="button">Copy</button>
+      </div>
+      <div id="banner-disconnect" class="dw-banner dw-banner-danger hidden">
+        <span id="banner-disconnect-text"></span>
+        <button id="btn-reconnect" class="dw-btn dw-btn-accent" type="button">Reconnect</button>
+      </div>
+
+      <div id="search-bar" class="dw-search-bar hidden">
+        <input id="input-search" type="text" placeholder="Find in terminal…" aria-label="Search terminal">
+        <label class="dw-check"><input id="chk-search-case" type="checkbox"> Aa</label>
+        <label class="dw-check"><input id="chk-search-regex" type="checkbox"> .*</label>
+        <button id="btn-search-prev" class="dw-btn" type="button">&uarr;</button>
+        <button id="btn-search-next" class="dw-btn" type="button">&darr;</button>
+        <button id="btn-search-close" class="dw-btn" type="button">&times;</button>
+      </div>
+
+      <div id="terminal-container" class="dw-terminal-wrap"></div>
+    </div>
+  </div>
+
+  <aside id="settings-drawer" class="dw-drawer hidden" aria-label="Settings">
+    <div class="dw-drawer-head">
+      <h2 id="lbl-settings">Settings</h2>
+      <button id="btn-settings-close" class="dw-btn" type="button">&times;</button>
+    </div>
+    <div class="dw-drawer-body">
+      <label class="dw-field"><span id="lbl-theme">Theme</span>
+        <select id="select-theme" class="dw-select"></select>
+      </label>
+      <label class="dw-field"><span id="lbl-lang">Language</span>
+        <select id="select-lang" class="dw-select"></select>
+      </label>
+      <label class="dw-field"><span id="lbl-font-size">Font size</span>
+        <input id="input-font-size" type="number" min="11" max="24" step="1" class="dw-input">
+      </label>
+      <label class="dw-field"><span id="lbl-font-family">Font family</span>
+        <select id="select-font-family" class="dw-select">
+          <option value="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace">System Monospace</option>
+          <option value="'DejaVu Sans Mono', 'Liberation Mono', monospace">DejaVu Sans Mono</option>
+          <option value="'Fira Code', 'JetBrains Mono', ui-monospace, monospace">Fira / JetBrains Mono</option>
+          <option value="'Courier New', monospace">Courier New</option>
+        </select>
+      </label>
+      <label class="dw-field"><span id="lbl-cursor-style">Cursor style</span>
+        <select id="select-cursor-style" class="dw-select">
+          <option value="block">Block</option>
+          <option value="bar">Bar</option>
+          <option value="underline">Underline</option>
+        </select>
+      </label>
+      <label class="dw-check-row"><input id="chk-cursor-blink" type="checkbox"><span id="lbl-cursor-blink">Cursor blink</span></label>
+      <label class="dw-field"><span id="lbl-scrollback">Scrollback</span>
+        <select id="select-scrollback" class="dw-select">
+          <option value="5000">5,000</option>
+          <option value="10000">10,000</option>
+          <option value="25000">25,000</option>
+          <option value="50000">50,000</option>
+        </select>
+      </label>
+      <label class="dw-check-row"><input id="chk-copy-on-select" type="checkbox"><span id="lbl-copy-on-select">Copy on select</span></label>
+      <label class="dw-field"><span id="lbl-right-click">Right-click</span>
+        <select id="select-right-click" class="dw-select">
+          <option value="menu">Context menu</option>
+          <option value="paste">Direct paste</option>
+        </select>
+      </label>
+      <label class="dw-check-row"><input id="chk-webgl" type="checkbox"><span id="lbl-webgl">WebGL renderer</span></label>
+    </div>
+  </aside>
+
+  <div id="context-menu" class="dw-context-menu hidden" role="menu"></div>
+
+  <div id="modal-overlay" class="dw-modal-overlay hidden">
+    <div class="dw-modal" role="dialog" aria-modal="true">
+      <h3 id="modal-title"></h3>
+      <p id="modal-body"></p>
+      <textarea id="modal-textarea" class="dw-modal-textarea hidden" rows="5"></textarea>
+      <div class="dw-modal-actions">
+        <button id="modal-cancel" class="dw-btn" type="button">Cancel</button>
+        <button id="modal-confirm" class="dw-btn dw-btn-accent" type="button">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="dw-toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="dist/dw-terminal.min.js"></script>
+</body>
+</html>

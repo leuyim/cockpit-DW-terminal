@@ -1,0 +1,33 @@
+{
+  "name": "dw-terminal",
+  "version": "1.0.0",
+  "requires": {
+    "cockpit": "180"
+  },
+  "tools": {
+    "index": {
+      "label": "DW Terminal",
+      "path": "index.html",
+      "order": 46,
+      "keywords": [
+        {
+          "matches": [
+            "terminal",
+            "tmux",
+            "cli",
+            "shell",
+            "bash",
+            "console",
+            "ssh",
+            "consola",
+            "dw-terminal",
+            "dimworks",
+            "webgl",
+            "xterm"
+          ]
+        }
+      ]
+    }
+  },
+  "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+}
