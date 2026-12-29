@@ -50,6 +50,7 @@
           <button id="btn-split-h" class="dw-btn dw-tmux-only" type="button">Split H</button>
           <button id="btn-split-v" class="dw-btn dw-tmux-only" type="button">Split V</button>
           <button id="btn-new-win" class="dw-btn dw-tmux-only" type="button">+Win</button>
+          <button id="btn-save-snapshot" class="dw-btn dw-tmux-only" type="button">Save</button>
           <button id="btn-export-log" class="dw-btn" type="button">Export .log</button>
           <button id="btn-settings" class="dw-btn" type="button">Settings</button>
           <button id="btn-rollup" class="dw-btn" type="button" title="Roll up">&#x25b2;</button>
@@ -72,6 +73,11 @@
       </div>
 
       <div id="banner-ro" class="dw-banner dw-banner-warn hidden"></div>
+      <div id="banner-reboot" class="dw-banner dw-banner-info hidden">
+        <span id="banner-reboot-text"></span>
+        <span id="banner-reboot-cmds"></span>
+        <button id="btn-reboot-dismiss" class="dw-btn" type="button">&times;</button>
+      </div>
       <div id="banner-tmux" class="dw-banner dw-banner-info hidden">
         <span id="banner-tmux-text"></span>
         <code id="banner-tmux-cmd"></code>
@@ -112,7 +118,7 @@
       </label>
       <label class="dw-field"><span id="lbl-font-family">Font family</span>
         <select id="select-font-family" class="dw-select">
-          <option value="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace">System Monospace</option>
+          <option id="opt-font-system" value="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace">System Monospace</option>
           <option value="'DejaVu Sans Mono', 'Liberation Mono', monospace">DejaVu Sans Mono</option>
           <option value="'Fira Code', 'JetBrains Mono', ui-monospace, monospace">Fira / JetBrains Mono</option>
           <option value="'Courier New', monospace">Courier New</option>
@@ -120,9 +126,9 @@
       </label>
       <label class="dw-field"><span id="lbl-cursor-style">Cursor style</span>
         <select id="select-cursor-style" class="dw-select">
-          <option value="block">Block</option>
-          <option value="bar">Bar</option>
-          <option value="underline">Underline</option>
+          <option id="opt-cursor-block" value="block">Block</option>
+          <option id="opt-cursor-bar" value="bar">Bar</option>
+          <option id="opt-cursor-underline" value="underline">Underline</option>
         </select>
       </label>
       <label class="dw-check-row"><input id="chk-cursor-blink" type="checkbox"><span id="lbl-cursor-blink">Cursor blink</span></label>
@@ -132,6 +138,7 @@
           <option value="10000">10,000</option>
           <option value="25000">25,000</option>
           <option value="50000">50,000</option>
+          <option value="100000">100,000</option>
         </select>
       </label>
       <label class="dw-check-row"><input id="chk-copy-on-select" type="checkbox"><span id="lbl-copy-on-select">Copy on select</span></label>

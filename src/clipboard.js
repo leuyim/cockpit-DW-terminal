@@ -1,10 +1,19 @@
 /**
- * Bulletproof clipboard & OSC 52 support for DW Terminal.
+ * Bulletproof clipboard, OSC 52, and safe web-link validator for DW Terminal.
  * Works on HTTPS (Async Clipboard API) and plain HTTP LAN Cockpit servers (execCommand fallback).
  */
 
 const MAX_OSC52_BYTES = 2 * 1024 * 1024; // 2 MiB safety cap against DoS
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+
+export function isSafeWebUrl(uri) {
+  try {
+    const u = new URL(String(uri || ""));
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 export async function copyText(text) {
   const str = String(text ?? "");
@@ -51,15 +60,18 @@ export async function readClipboardText() {
 function decodeBase64Utf8(b64) {
   const clean = b64.replace(/\s+/g, "");
   if (!clean || clean.length % 4 !== 0 || !BASE64_RE.test(clean)) return null;
-  // Estimate decoded size before allocating
   const approxBytes = Math.floor((clean.length * 3) / 4);
   if (approxBytes > MAX_OSC52_BYTES) return null;
-  const bin = atob(clean);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) {
-    bytes[i] = bin.charCodeAt(i);
+  try {
+    const bin = atob(clean);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  } catch {
+    return null;
   }
-  return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
 }
 
 export function attachOsc52Handler(term, onCopied) {

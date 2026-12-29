@@ -23,26 +23,27 @@
 
 ## Why `cockpit-DW-terminal`?
 
-Cockpit's default terminal closes when your browser tab disconnects or network drops, forces memorizing `tmux` shortcuts, and fights mouse selection vs copy/paste. **DW Terminal v1.1.0** solves all of it in a single **zero-CDN, Rollup-bundled (`443 KB`)** plugin requiring **no Node.js runtime** on target servers.
+Cockpit's default terminal closes when your browser tab disconnects or network drops, forces memorizing `tmux` shortcuts, and fights mouse selection vs copy/paste. **DW Terminal v1.2.0** solves all of it in a single **zero-CDN, Rollup-bundled (`461 KB`)** plugin requiring **no Node.js runtime** on target servers — hardened through **15 review→fix→verify cycles** and **server-reboot-surviving session persistence**.
 
 ### Highlights
-- **Multi-Tab Concurrent Terminals (`v1.1.0`):** Open up to **16 simultaneous live PTY tabs** with independent per-tab roles (`RO`/`USER`/`ADMIN`), unread activity indicator dots on background tabs, **single-active-WebGL context pooling** (zero GPU context exhaustion), automatic tab restoration across reloads, and Zen Roll-Up `< / >` tab switcher (`Alt+T` new, `Alt+W` detach, `Alt+1..9` jump, `Alt+[`/`]` cycle). Closing a tab only **detaches** — your `tmux` session stays alive!
-- **Persistent Sessions (Never Lose Work):** Backed by `tmux` (with automatic fallback to `screen` or login shell) over native Cockpit PTY channels. Close your tab, reload, or drop Wi-Fi — your processes and scrollback stay alive.
-- **Roll-Up / Zen Collapse + Long Scrollback:** Collapse the sidebar or roll up the entire toolbar into a compact floating pill (`32 px`, `F11`). Configurable scrollback up to **50,000 lines** with inline search (`Ctrl+F`, case/regex) and 1-click `.log` export.
+- **Server-Reboot Session Persistence (`v1.2.0`):** Automatic reboot detection via `/proc/sys/kernel/random/boot_id` and `0600` atomic snapshots (`~/.local/share/cockpit-dw-terminal/snapshot.json` + `localStorage` mirror, 512 KiB cap) save your `tmux` sessions, windows, exact `window_id` splits/layouts, verified working directories, and bounded sanitized scrollback previews — restoring everything automatically after a server reboot (with optional `--enable-boot-persist` `systemd --user` units). **OWASP A04 safe:** never auto-executes previous shell commands!
+- **Multi-Tab Concurrent Terminals:** Open up to **16 simultaneous live PTY tabs** with independent per-tab roles (`RO`/`USER`/`ADMIN`), unread activity indicator dots on background tabs, **single-active-WebGL context pooling** (zero GPU context exhaustion), automatic tab restoration across reloads, and Zen Roll-Up `< / >` tab switcher (`Alt+T` new, `Alt+W` detach, `Alt+1..9` jump, `Alt+[`/`]` cycle). Closing a tab only **detaches** — your `tmux` session stays alive!
+- **Persistent Sessions (Never Lose Work):** Backed by `tmux` (with automatic fallback to `screen` or login shell) over native Cockpit PTY channels with bounded auto-reconnect backoff (`1.5s`, `3s`, `6s`). Close your tab, reload, or drop Wi-Fi — your processes and scrollback stay alive.
+- **Roll-Up / Zen Collapse + Long Scrollback:** Collapse the sidebar or roll up the entire toolbar into a compact floating pill (`32 px`, `F11`). Configurable scrollback up to **100,000 lines** with inline search (`Ctrl+F`, case/regex) and 1-click `.log` export.
 - **Frictionless Mouse & Copy/Paste:**
   - **Smart `Ctrl+C`:** copies selected text when highlighted, otherwise sends `SIGINT`.
   - **Copy-on-Select** (PuTTY/MobaXterm style toggle) + toast feedback.
   - **Right-Click Mode:** configurable **Context Menu** or **Direct Paste**.
   - **Mouse Mode Toggle:** switch cleanly between **Free Copy** (`tmux mouse off`) and **Tmux/App Mouse** (`tmux mouse on`).
   - **OSC 52 Clipboard** (2 MiB capped, base64 validated) + HTTP `execCommand` fallback.
-  - **Safe Paste & Multi-Line Guard:** warns before pasting multi-line scripts; `Safe paste` strips newlines.
+  - **Safe Paste & Bracketed-Paste Injection Guard:** warns before pasting multi-line scripts, strips embedded `\x1b[200~`/`\x1b[201~` terminators, and `Safe paste` strips newlines.
 - **Role-Based Access Modes (`RO` / `USER` / `ADMIN`):**
   - `RO` (**Read-Only**): attaches with `tmux attach-session -r` and hard-locks keyboard input, paste, and all mutating actions.
   - `USER`: standard authenticated Cockpit OS user.
   - `ADMIN (sudo)`: uses `superuser: "try"` strictly when Cockpit admin permission is active.
-- **8 TrueColor Themes & 6 Languages:** *Dim Works Dark*, *Tokyo Night*, *Catppuccin Mocha*, *Dracula*, *Gruvbox Dark*, *Solarized Dark*, *Solarized Light*, and *Matrix High Contrast*. Full i18n in **EN / ES / PT / FR / DE / IT**.
-- **WebGL Accelerated (Zero-CDN):** `xterm.js` v5 + `FitAddon` + `WebglAddon` (auto-fallback to Canvas) + `SearchAddon` + `WebLinksAddon`, bundled locally with **Rollup**.
-- **OWASP Top 10 Hardened:** Zero `sh -c`, strict `argv` arrays, regex-validated session names, strict CSP (`script-src 'self'`), zero external CDNs. See [SECURITY.md](SECURITY.md).
+- **8 TrueColor Themes & 6 Languages (100% Key Parity):** *Dim Works Dark*, *Tokyo Night*, *Catppuccin Mocha*, *Dracula*, *Gruvbox Dark*, *Solarized Dark*, *Solarized Light*, and *Matrix High Contrast*. Verified 100% key parity across **EN / ES / PT / FR / DE / IT**.
+- **WebGL Accelerated (Zero-CDN):** `xterm.js` v5 + `FitAddon` + `WebglAddon` (auto-fallback to Canvas) + `SearchAddon` + `WebLinksAddon` (`http`/`https` only), bundled locally with **Rollup**.
+- **OWASP Top 10 Hardened:** Zero `sh -c`, zero `shell=True` (AST-audited), strict `argv` arrays, regex-validated session/window names, symlink rejection on snapshots, ANSI-sanitized reboot previews, strict CSP (`script-src 'self'`), zero external CDNs. See [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -72,6 +73,11 @@ cd cockpit-DW-terminal
 
 # Per-user (no sudo, survives apt/dnf upgrades)
 ./install.sh --user
+
+# Per-user WITH automatic server-reboot systemd --user snapshot/restore units
+./install.sh --user --enable-boot-persist
+# Optional: restore on boot even before logging in
+sudo loginctl enable-linger "$USER"
 
 # Or system-wide
 sudo ./install.sh --system

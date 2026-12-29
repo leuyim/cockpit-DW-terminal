@@ -1,18 +1,20 @@
 # cockpit-DW-terminal
 
-> Multi-tab persistent `tmux`/PTY WebGL terminal plugin (`v1.1.0`) for Linux Cockpit (`180`–`362+`, AlmaLinux/Rocky/RHEL/Fedora/Ubuntu/Debian/openSUSE/Arch) built by [Dim Works](https://www.dimworks.org). Zero-CDN Rollup bundle (`443 KB`), single-active-WebGL pooling, per-tab roles, smart mouse & copy/paste, roll-up zen toolbar, 8 TrueColor themes, 6 languages, OWASP Top 10 hardened, MIT License.
+> Multi-tab reboot-persistent `tmux`/PTY WebGL terminal plugin (`v1.2.0`) for Linux Cockpit (`180`–`362+`, AlmaLinux/Rocky/RHEL/Fedora/Ubuntu/Debian/openSUSE/Arch) built by [Dim Works](https://www.dimworks.org). Zero-CDN Rollup bundle (`461 KB`), server-reboot snapshot resurrection (`boot_id` + atomic `0600` + optional `systemd --user`), single-active-WebGL pooling, per-tab roles, smart mouse & copy/paste, roll-up zen toolbar, 8 TrueColor themes, 6 languages with 100% key parity, 15-cycle OWASP Top 10 hardening, MIT License.
 
 ## Key Capabilities
+- Server-reboot session persistence via `/proc/sys/kernel/random/boot_id` detection and `0600` atomic snapshots restoring sessions, windows, exact `window_id` splits/layouts, verified working directories, and ANSI-sanitized scrollback previews (never auto-executes commands).
 - Up to 16 concurrent multi-tab PTY terminals with unread activity dots, per-tab `RO`/`USER`/`ADMIN` roles, detach-on-close (`Alt+T`/`Alt+W`/`Alt+1..9`), and Zen Roll-Up `< / >` switcher.
-- Persistent `tmux` sessions (fallback to `screen` or login shell) over Cockpit native PTY channels.
-- Roll-up zen toolbar (`F11` floating pill) + collapsible session sidebar + up to 50,000-line scrollback + inline search (`Ctrl+F`) + `.log` export.
-- Smart `Ctrl+C`, Copy-on-Select (PuTTY style), configurable Right-Click (context menu / direct paste), Mouse mode toggle (Free Copy / Tmux), OSC 52 (2 MiB capped), multi-line paste confirmation guard.
+- Persistent `tmux` sessions (fallback to `screen` or login shell) over Cockpit native PTY channels with bounded auto-reconnect backoff (`1.5s`, `3s`, `6s`).
+- Roll-up zen toolbar (`F11` floating pill) + collapsible session sidebar + up to 100,000-line scrollback + inline search (`Ctrl+F`) + `.log` export.
+- Smart `Ctrl+C`, Copy-on-Select (PuTTY style), configurable Right-Click (context menu / direct paste), Mouse mode toggle (Free Copy / Tmux), OSC 52 (2 MiB capped), bracketed-paste & multi-line paste confirmation guards.
 - Role-based access modes: `RO` (Read-Only hard lock + `tmux attach-session -r`), `USER`, `ADMIN (sudo)` gated by `cockpit.permission({ admin: true })`.
 - Zero-CDN Rollup bundle (`xterm.js` v5 + WebGL/Canvas + Fit + Search + WebLinks), no Node.js required on servers.
-- 8 TrueColor themes & 6 languages (`en`, `es`, `pt`, `fr`, `de`, `it`).
+- 8 TrueColor themes & 6 languages with 100% key parity (`en`, `es`, `pt`, `fr`, `de`, `it`).
 
 ## Install
 - Per-user: `./install.sh --user`
+- Per-user with boot persistence: `./install.sh --user --enable-boot-persist` (+ optional `sudo loginctl enable-linger "$USER"`)
 - System-wide: `sudo ./install.sh --system`
 - Packages: `.deb`, `.rpm`, `.tar.gz` on [GitHub Releases](https://github.com/leuyim/cockpit-DW-terminal/releases/latest)
 

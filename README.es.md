@@ -23,22 +23,23 @@
 
 ## Características Principales
 
-- **Multiterminal por pestañas (`v1.1.0`):** hasta **16 pestañas PTY activas en paralelo**, roles independientes por pestaña (`RO`/`USER`/`ADMIN`), punto azul de actividad no leída, **pool de 1 solo contexto WebGL activo** (sin agotar GPU), restauración automática al recargar y selector `< / >` en modo Roll-Up (`Alt+T` nueva, `Alt+W` desconectar sin matar `tmux`, `Alt+1..9` ir directo, `Alt+[`/`]` cambiar).
-- **Sesiones persistentes tipo `tmux` (no se cierran):** conectadas por PTY nativo de `cockpit-bridge` (fallback automático a `screen` o shell). Si cierras la pestaña o se corta el internet, tus procesos y paneles siguen vivos.
-- **Roll-Up / Zen Mode + Scrollback largo:** enrolla la barra y el panel lateral en una píldora flotante compacta (`F11`). Historial persistente de hasta **50,000 líneas**, búsqueda en vivo (`Ctrl+F`) y exportación `.log`.
-- **Bundle Rollup ultra liviano (zero-CDN, `443 KB`):** `xterm.js` v5 + `WebGL` (fallback automático a Canvas) + `Fit` + `Search` + `WebLinks`. Cero Node.js requerido en servidores destino.
+- **Persistencia tras reinicio del servidor (`v1.2.0`):** detección automática de reinicio mediante `/proc/sys/kernel/random/boot_id` e instantáneas atómicas `0600` (`~/.local/share/cockpit-dw-terminal/snapshot.json` + espejo `localStorage`, tope 512 KiB) que restauran sesiones `tmux`, ventanas, divisiones exactas por `window_id`, carpetas de trabajo verificadas y vistas previas sanitizadas. Incluye soporte opcional `--enable-boot-persist` (`systemd --user`). **Seguro (OWASP A04):** nunca auto-ejecuta comandos previos.
+- **Multiterminal por pestañas:** hasta **16 pestañas PTY activas en paralelo**, roles independientes por pestaña (`RO`/`USER`/`ADMIN`), punto azul de actividad no leída, **pool de 1 solo contexto WebGL activo** (sin agotar GPU), restauración automática al recargar y selector `< / >` en modo Roll-Up (`Alt+T` nueva, `Alt+W` desconectar sin matar `tmux`, `Alt+1..9` ir directo, `Alt+[`/`]` cambiar).
+- **Sesiones persistentes tipo `tmux` (no se cierran):** conectadas por PTY nativo de `cockpit-bridge` (fallback automático a `screen` o shell) con reconexión automática acotada (`1.5s`, `3s`, `6s`). Si cierras la pestaña o se corta el internet, tus procesos y paneles siguen vivos.
+- **Roll-Up / Zen Mode + Scrollback largo:** enrolla la barra y el panel lateral en una píldora flotante compacta (`F11`). Historial persistente de hasta **100,000 líneas**, búsqueda en vivo (`Ctrl+F`) y exportación `.log`.
+- **Bundle Rollup ultra liviano (zero-CDN, `461 KB`):** `xterm.js` v5 + `WebGL` (fallback automático a Canvas) + `Fit` + `Search` + `WebLinks` (`http`/`https` únicamente). Cero Node.js requerido en servidores destino.
 - **Mouse + Copiar/Pegar sin peleas:**
   - **`Ctrl+C` inteligente:** copia si hay selección; si no, envía `SIGINT`.
   - **Copiar al seleccionar** (estilo PuTTY) y **clic derecho configurable** (menú contextual o pegado directo).
   - **Switch de modo Mouse** (`Copia libre` / `Tmux/App`) y soporte **OSC 52** (tope de 2 MiB) + fallback HTTP.
-  - **Pegado seguro** (sin saltos de línea) y confirmación automática para pegados multilínea.
+  - **Pegado seguro y anti-inyección:** quita saltos de línea, filtra secuencias `\x1b[200~`/`\x1b[201~` y pide confirmación para pegados multilínea.
 - **Control de roles (`RO` / `USER` / `ADMIN`):**
   - `RO` (**Solo lectura**): bloquea teclado, pegado y mutaciones, y conecta con `tmux attach-session -r`.
   - `USER`: usuario autenticado de Cockpit.
   - `ADMIN (sudo)`: habilitado solo si la sesión de Cockpit tiene privilegios administrativos.
-- **8 temas TrueColor y 6 idiomas (`EN`/`ES`/`PT`/`FR`/`DE`/`IT`)** guardados por usuario.
+- **8 temas TrueColor y 6 idiomas con 100% paridad de claves (`EN`/`ES`/`PT`/`FR`/`DE`/`IT`)** guardados por usuario.
 - **Multi-distro (Cockpit `180`–`362+`):** AlmaLinux, Rocky Linux, RHEL, Fedora, Ubuntu, Debian, openSUSE y Arch Linux.
-- **OWASP Top 10:** cero `sh -c`, arreglos `argv` estrictos, validación regex de nombres de sesión y CSP estricta. Ver [SECURITY.md](SECURITY.md).
+- **Endurecido en 15 ciclos y OWASP Top 10:** cero `sh -c`, cero `shell=True` (auditado por AST), arreglos `argv` estrictos, validación regex, rechazo de symlinks en snapshots, sanitización ANSI de vistas previas y CSP estricta. Ver [SECURITY.md](SECURITY.md).
 
 ## Instalación Rápida
 
@@ -50,7 +51,10 @@ sudo apt update && sudo apt install -y tmux  # Ubuntu / Debian
 # Instalar plugin
 git clone https://github.com/leuyim/cockpit-DW-terminal.git
 cd cockpit-DW-terminal
-./install.sh --user        # Sin sudo
+./install.sh --user                       # Sin sudo
+./install.sh --user --enable-boot-persist # Con restauración tras reinicio (systemd --user)
+# Opcional para restaurar antes de iniciar sesión:
+sudo loginctl enable-linger "$USER"
 # o: sudo ./install.sh --system
 ```
 

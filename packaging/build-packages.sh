@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-VERSION="${1:-1.1.0}"
+VERSION="${1:-1.2.0}"
 VERSION="${VERSION#v}"
 case "$VERSION" in
   ""|*[!0-9A-Za-z._+-]*)
@@ -22,19 +22,20 @@ mkdir -p "$DIST_DIR"
 
 # 1. Source/prebuilt tarball (.tar.gz)
 STAGE_TAR="$DIST_DIR/${PKG_NAME}-${VERSION}"
-mkdir -p "$STAGE_TAR/${PLUGIN_DIR}/dist"
+mkdir -p "$STAGE_TAR/${PLUGIN_DIR}/dist" "$STAGE_TAR/scripts"
 cp "$REPO_ROOT/install.sh" "$STAGE_TAR/"
 cp "$REPO_ROOT/Makefile" "$STAGE_TAR/"
 cp "$REPO_ROOT/README.md" "$STAGE_TAR/"
 cp "$REPO_ROOT/README.es.md" "$STAGE_TAR/"
 cp "$REPO_ROOT/LICENSE" "$STAGE_TAR/"
 cp "$REPO_ROOT/SECURITY.md" "$STAGE_TAR/"
+cp "$REPO_ROOT/scripts/dw-terminal-resurrect.py" "$STAGE_TAR/scripts/"
 cp "$REPO_ROOT/${PLUGIN_DIR}/manifest.json" "$STAGE_TAR/${PLUGIN_DIR}/"
 cp "$REPO_ROOT/${PLUGIN_DIR}/index.html" "$STAGE_TAR/${PLUGIN_DIR}/"
 cp "$REPO_ROOT/${PLUGIN_DIR}/index.css" "$STAGE_TAR/${PLUGIN_DIR}/"
 cp "$REPO_ROOT/${PLUGIN_DIR}/dist/dw-terminal.min.js" "$STAGE_TAR/${PLUGIN_DIR}/dist/"
 cp "$REPO_ROOT/${PLUGIN_DIR}/dist/xterm.css" "$STAGE_TAR/${PLUGIN_DIR}/dist/"
-chmod 755 "$STAGE_TAR/install.sh"
+chmod 755 "$STAGE_TAR/install.sh" "$STAGE_TAR/scripts/dw-terminal-resurrect.py"
 chmod 644 "$STAGE_TAR/${PLUGIN_DIR}/manifest.json" "$STAGE_TAR/${PLUGIN_DIR}/index.html" \
           "$STAGE_TAR/${PLUGIN_DIR}/index.css" "$STAGE_TAR/${PLUGIN_DIR}/dist/dw-terminal.min.js" \
           "$STAGE_TAR/${PLUGIN_DIR}/dist/xterm.css"
@@ -46,7 +47,7 @@ echo "Built: $DIST_DIR/${PKG_NAME}-${VERSION}.tar.gz"
 # 2. Debian/Ubuntu package (.deb)
 if command -v dpkg-deb >/dev/null 2>&1; then
   STAGE_DEB="$DIST_DIR/deb_stage"
-  mkdir -p "$STAGE_DEB/DEBIAN" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/dist"
+  mkdir -p "$STAGE_DEB/DEBIAN" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/dist" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/bin"
   cat > "$STAGE_DEB/DEBIAN/control" <<EOF
 Package: ${DEB_PKG_NAME}
 Version: ${VERSION}
@@ -54,19 +55,21 @@ Section: admin
 Priority: optional
 Architecture: all
 Depends: cockpit
-Recommends: tmux
+Recommends: tmux, python3
 Maintainer: Dim Works <https://www.dimworks.org>
 Homepage: https://leuyim.github.io/cockpit-DW-terminal/
-Description: Persistent tmux/PTY WebGL terminal plugin for Linux Cockpit
- Zero-CDN, Rollup-bundled Cockpit terminal plugin with persistent tmux sessions,
- smart mouse and copy/paste, roll-up zen toolbar, RO/USER/ADMIN roles, 8 themes,
- 6 languages, and OWASP Top 10 hardening.
+Description: Multi-tab persistent tmux/PTY WebGL terminal plugin for Linux Cockpit
+ Zero-CDN, Rollup-bundled Cockpit terminal plugin with reboot-surviving tmux
+ snapshots, smart mouse and copy/paste, roll-up zen toolbar, RO/USER/ADMIN
+ roles, 8 themes, 6 languages, and OWASP Top 10 hardening.
 EOF
   cp "$REPO_ROOT/${PLUGIN_DIR}/manifest.json" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/"
   cp "$REPO_ROOT/${PLUGIN_DIR}/index.html" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/"
   cp "$REPO_ROOT/${PLUGIN_DIR}/index.css" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/"
   cp "$REPO_ROOT/${PLUGIN_DIR}/dist/dw-terminal.min.js" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/dist/"
   cp "$REPO_ROOT/${PLUGIN_DIR}/dist/xterm.css" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/dist/"
+  cp "$REPO_ROOT/scripts/dw-terminal-resurrect.py" "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/bin/"
+  chmod 755 "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/bin/dw-terminal-resurrect.py"
   chmod 644 "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/manifest.json" \
             "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/index.html" \
             "$STAGE_DEB/usr/share/cockpit/${PLUGIN_DIR}/index.css" \

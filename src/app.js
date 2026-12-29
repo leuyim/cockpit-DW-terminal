@@ -6,7 +6,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 
 import { THEMES, THEME_LIST, applyTheme } from "./themes.js";
 import { LOCALES, LANGUAGE_LABELS, detectLanguage, makeTranslator } from "./i18n.js";
-import { copyText, readClipboardText, attachOsc52Handler } from "./clipboard.js";
+import { copyText, readClipboardText, attachOsc52Handler, isSafeWebUrl } from "./clipboard.js";
 import {
   validateSessionName,
   detectBackend,
@@ -22,9 +22,46 @@ import {
   killSession,
   captureScrollback,
 } from "./tmux.js";
+import {
+  captureSnapshot,
+  saveSnapshot,
+  detectAndResurrectAfterReboot,
+} from "./persistence.js";
 
 const STORAGE_KEY = "dw_terminal_prefs_v1";
 const MAX_TABS = 16;
+const RECONNECT_DELAYS_MS = [1500, 3000, 6000];
+const AUTO_SNAPSHOT_MS = 30000;
+
+const SCROLLBACK_PRESETS = [5000, 10000, 25000, 50000, 100000];
+const ESC_SEQ_RE = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][A-B0-2]|.)/g;
+const CTRL_STRIP_RE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+
+function sanitizePreviewLine(line) {
+  return String(line || "").replace(ESC_SEQ_RE, "").replace(CTRL_STRIP_RE, "");
+}
+
+function snapScrollbackPreset(val) {
+  const n = Math.max(5000, Math.min(100000, Number(val) || 25000));
+  let best = 25000;
+  let bestDiff = Infinity;
+  for (const p of SCROLLBACK_PRESETS) {
+    const d = Math.abs(p - n);
+    if (d < bestDiff) {
+      bestDiff = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
+const VALID_CURSORS = new Set(["block", "bar", "underline"]);
+const VALID_FONTS = new Set([
+  "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
+  "'DejaVu Sans Mono', 'Liberation Mono', monospace",
+  "'Fira Code', 'JetBrains Mono', ui-monospace, monospace",
+  "'Courier New', monospace",
+]);
 
 const DEFAULT_PREFS = {
   theme: "dimworks-dark",
@@ -45,14 +82,48 @@ const DEFAULT_PREFS = {
   activeTabIndex: 0,
 };
 
+function sanitizePrefs(raw) {
+  const base = { ...DEFAULT_PREFS };
+  if (!raw || typeof raw !== "object") return base;
+  base.theme = THEMES[raw.theme] ? raw.theme : base.theme;
+  base.fontSize = Math.max(11, Math.min(24, Number(raw.fontSize) || 14));
+  base.fontFamily = VALID_FONTS.has(raw.fontFamily) ? raw.fontFamily : base.fontFamily;
+  base.cursorStyle = VALID_CURSORS.has(raw.cursorStyle) ? raw.cursorStyle : base.cursorStyle;
+  base.cursorBlink = Boolean(raw.cursorBlink ?? base.cursorBlink);
+  base.scrollback = snapScrollbackPreset(raw.scrollback);
+  base.mouseOn = Boolean(raw.mouseOn);
+  base.copyOnSelect = Boolean(raw.copyOnSelect);
+  base.rightClick = raw.rightClick === "paste" ? "paste" : "menu";
+  base.webgl = raw.webgl === undefined ? true : Boolean(raw.webgl);
+  base.sidebarCollapsed = Boolean(raw.sidebarCollapsed);
+  base.rolledUp = Boolean(raw.rolledUp);
+  base.lang = LOCALES[raw.lang] ? raw.lang : detectLanguage();
+  base.lastSession = safeSessionName(raw.lastSession, "main");
+  if (Array.isArray(raw.openTabs) && raw.openTabs.length > 0) {
+    const clean = [];
+    for (const item of raw.openTabs.slice(0, MAX_TABS)) {
+      if (!item || typeof item !== "object") continue;
+      try {
+        const s = validateSessionName(item.sessionName);
+        const r = item.role === "ro" || item.role === "admin" ? item.role : "user";
+        clean.push({ sessionName: s, role: r });
+      } catch {
+        // skip invalid entry
+      }
+    }
+    base.openTabs = clean.length > 0 ? clean : [{ sessionName: base.lastSession, role: "user" }];
+  }
+  base.activeTabIndex = Math.max(0, Math.min(base.openTabs.length - 1, Number(raw.activeTabIndex) || 0));
+  return base;
+}
+
 function loadPrefs() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_PREFS };
-    const parsed = JSON.parse(raw);
-    return { ...DEFAULT_PREFS, ...(parsed && typeof parsed === "object" ? parsed : {}) };
+    if (!raw) return sanitizePrefs(null);
+    return sanitizePrefs(JSON.parse(raw));
   } catch {
-    return { ...DEFAULT_PREFS };
+    return sanitizePrefs(null);
   }
 }
 
@@ -60,7 +131,7 @@ function savePrefs(prefs) {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
   } catch {
-    // ignore storage quota errors
+    // ignore quota errors
   }
 }
 
@@ -78,6 +149,10 @@ const state = {
   webglOwnerId: null,
   resizeTimer: null,
   toastTimer: null,
+  snapshotTimer: null,
+  snapshotBusy: false,
+  refreshSeq: 0,
+  rebootInfo: null,
   t: makeTranslator("en"),
 };
 state.t = makeTranslator(state.prefs.lang);
@@ -115,7 +190,7 @@ function showToast(msg) {
   node.textContent = String(msg);
   node.classList.remove("hidden");
   clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => node.classList.add("hidden"), 2200);
+  state.toastTimer = setTimeout(() => node.classList.add("hidden"), 2400);
 }
 
 function openModal({ title, body, textarea = false, initialValue = "", confirmLabel }) {
@@ -141,7 +216,7 @@ function openModal({ title, body, textarea = false, initialValue = "", confirmLa
       btnOk.removeEventListener("click", onOk);
       btnCancel.removeEventListener("click", onCancel);
       overlay.removeEventListener("click", onBackdrop);
-      document.removeEventListener("keydown", onEsc);
+      document.removeEventListener("keydown", onKey);
       resolve(result);
     };
     const onOk = () => cleanup(textarea ? { ok: true, value: ta.value } : { ok: true });
@@ -149,16 +224,43 @@ function openModal({ title, body, textarea = false, initialValue = "", confirmLa
     const onBackdrop = (ev) => {
       if (ev.target === overlay) onCancel();
     };
-    const onEsc = (ev) => {
+    const onKey = (ev) => {
       if (ev.key === "Escape") onCancel();
+      if (textarea && ev.ctrlKey && ev.key === "Enter") {
+        ev.preventDefault();
+        onOk();
+      }
     };
     btnOk.addEventListener("click", onOk);
     btnCancel.addEventListener("click", onCancel);
     overlay.addEventListener("click", onBackdrop);
-    document.addEventListener("keydown", onEsc);
+    document.addEventListener("keydown", onKey);
     if (textarea) ta.focus();
     else btnOk.focus();
   });
+}
+
+// --- Reboot Snapshot Helper ---
+async function triggerSnapshot({ manual = false } = {}) {
+  if (state.backend !== "tmux" || state.snapshotBusy) return false;
+  if (!state.tabs.some((t) => t.connected)) return false;
+  state.snapshotBusy = true;
+  try {
+    const snap = await captureSnapshot({
+      backend: state.backend,
+      tabs: state.tabs,
+      adminAllowed: state.adminAllowed,
+      scrollbackLines: 400,
+    });
+    const ok = await saveSnapshot(snap);
+    if (manual) showToast(state.t(ok ? "snapshotSaved" : "snapshotFailed"));
+    return ok;
+  } catch {
+    if (manual) showToast(state.t("snapshotFailed"));
+    return false;
+  } finally {
+    state.snapshotBusy = false;
+  }
 }
 
 // --- Single-Active-WebGL Context Pool ---
@@ -211,7 +313,7 @@ async function copySelection(tab = getActiveTab()) {
 }
 
 function sendRaw(tab, data) {
-  if (!tab) return false;
+  if (!tab || tab.disposed) return false;
   if (tab.role === "ro") {
     showToast(state.t("pasteBlockedRo"));
     return false;
@@ -222,7 +324,7 @@ function sendRaw(tab, data) {
 }
 
 async function doPaste({ stripNewlines = false } = {}, tab = getActiveTab()) {
-  if (!tab) return;
+  if (!tab || tab.disposed) return;
   if (tab.role === "ro") {
     showToast(state.t("pasteBlockedRo"));
     return;
@@ -245,13 +347,15 @@ async function doPaste({ stripNewlines = false } = {}, tab = getActiveTab()) {
   } else if (/\r?\n/.test(text.trimEnd())) {
     const conf = await openModal({
       title: state.t("pasteConfirmTitle"),
-      body: state.t("pasteConfirmBody"),
+      body: `${state.t("pasteConfirmBody")} ${state.t("pasteSafeHint")}`,
       confirmLabel: state.t("paste"),
     });
     if (!conf.ok) return;
   }
   if (tab.term.modes && tab.term.modes.bracketedPasteMode) {
-    sendRaw(tab, `\x1b[200~${text}\x1b[201~`);
+    // OWASP A03: strip embedded bracketed-paste terminator sequences before wrapping
+    const safePaste = text.replace(/\x1b\[20[01]~/g, "");
+    sendRaw(tab, `\x1b[200~${safePaste}\x1b[201~`);
   } else {
     sendRaw(tab, text);
   }
@@ -284,8 +388,12 @@ function doSearch(direction) {
     caseSensitive: el("chk-search-case").checked,
     regex: el("chk-search-regex").checked,
   };
-  if (direction === "prev") tab.searchAddon.findPrevious(q, opts);
-  else tab.searchAddon.findNext(q, opts);
+  try {
+    if (direction === "prev") tab.searchAddon.findPrevious(q, opts);
+    else tab.searchAddon.findNext(q, opts);
+  } catch {
+    showToast(state.t("invalidRegex"));
+  }
 }
 
 // --- Context Menu ---
@@ -295,9 +403,15 @@ document.addEventListener("click", (ev) => {
     menu.classList.add("hidden");
   }
 });
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") el("context-menu").classList.add("hidden");
+});
+window.addEventListener("blur", () => {
+  el("context-menu").classList.add("hidden");
+});
 
 function showContextMenu(x, y, tab) {
-  if (!tab) return;
+  if (!tab || tab.disposed) return;
   const menu = el("context-menu");
   while (menu.firstChild) menu.removeChild(menu.firstChild);
   const t = state.t;
@@ -338,6 +452,7 @@ function showContextMenu(x, y, tab) {
   addItem(t("prevWin"), () => runTmuxAction(() => prevWindow(tab.sessionName, tab.role, state.adminAllowed)), !isTmux || ro);
   addItem(t("nextWin"), () => runTmuxAction(() => nextWindow(tab.sessionName, tab.role, state.adminAllowed)), !isTmux || ro);
   addSep();
+  addItem(t("saveSnapshot"), () => triggerSnapshot({ manual: true }), !isTmux || ro);
   addItem(t("exportLog"), () => exportScrollback(tab));
   addItem(t("clear"), () => tab.term.clear());
 
@@ -377,22 +492,25 @@ async function exportScrollback(tab = getActiveTab()) {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// --- Tab Resize ---
+// --- Tab Resize (guarded against hidden/zero-size panes) ---
 const container = el("terminal-container");
 
 function fitAndResize(tab = getActiveTab()) {
-  if (!tab || tab.id !== state.activeTabId) return;
+  if (!tab || tab.disposed || tab.id !== state.activeTabId) return;
+  if (tab.pane.offsetWidth < 20 || tab.pane.offsetHeight < 20) return;
   try {
     tab.fitAddon.fit();
   } catch {
     return;
   }
+  const rows = Math.max(2, Number(tab.term.rows) || 24);
+  const cols = Math.max(10, Number(tab.term.cols) || 80);
   if (tab.channel && tab.connected) {
     try {
-      tab.channel.control({ window: { rows: tab.term.rows, cols: tab.term.cols } });
+      tab.channel.control({ window: { rows, cols } });
     } catch {
       // ignore closed channel
     }
@@ -405,18 +523,47 @@ const roObserver = new ResizeObserver(() => {
 });
 roObserver.observe(container);
 
-// --- Tab Channel Lifecycle ---
+// --- Tab Channel Lifecycle (race-free + bounded auto-reconnect) ---
+function clearReconnectTimer(tab) {
+  if (tab.reconnectTimer) {
+    clearTimeout(tab.reconnectTimer);
+    tab.reconnectTimer = null;
+  }
+  if (tab.stableTimer) {
+    clearTimeout(tab.stableTimer);
+    tab.stableTimer = null;
+  }
+}
+
 function disconnectTab(tab) {
+  clearReconnectTimer(tab);
+  tab.connectSeq += 1;
   if (tab.channel) {
-    try { tab.channel.close(); } catch {}
+    const ch = tab.channel;
     tab.channel = null;
+    try { ch.close(); } catch {}
   }
   tab.connected = false;
 }
 
-async function connectTab(tab) {
+async function connectTab(tab, { isAutoReconnect = false, restoredPreview = "" } = {}) {
+  if (!tab || tab.disposed) return;
+  if (!isAutoReconnect) tab.reconnectAttempt = 0;
   disconnectTab(tab);
-  tab.term.reset();
+  const seq = tab.connectSeq;
+
+  if (!isAutoReconnect) {
+    tab.term.reset();
+    if (restoredPreview) {
+      tab.term.writeln(`\x1b[36m[DW Terminal] --- ${state.t("rebootRestored")} ---\x1b[0m`);
+      for (const line of String(restoredPreview).split(/\r?\n/).slice(-120)) {
+        // OWASP A03: strip ANSI/OSC control sequences from restored snapshot preview
+        tab.term.writeln(sanitizePreviewLine(line));
+      }
+      tab.term.writeln("\x1b[36m[DW Terminal] ----------------------------------------\x1b[0m");
+    }
+  }
+
   if (tab.id === state.activeTabId) {
     fitAndResize(tab);
   }
@@ -432,18 +579,29 @@ async function connectTab(tab) {
       state.prefs.mouseOn
     );
   } catch (err) {
-    tab.term.writeln(`\r\n[DW Terminal] ${String(err && err.message ? err.message : err)}`);
+    if (tab.disposed || tab.connectSeq !== seq) return;
+    if (err && err.code === "SESSION_NOT_FOUND") {
+      tab.term.writeln(`\r\n[DW Terminal] ${state.t("roMissingSession")}`);
+    } else {
+      tab.term.writeln(`\r\n[DW Terminal] ${String(err && err.message ? err.message : err)}`);
+    }
     tab.connected = false;
     syncActiveUI();
     renderTabBar();
     return;
   }
 
+  // Guard against race: user switched/closed/reconnected while awaiting spawn
+  if (tab.disposed || tab.connectSeq !== seq) return;
+
   const chOpts = {
     payload: "stream",
     spawn,
     pty: true,
-    window: { rows: tab.term.rows || 24, cols: tab.term.cols || 80 },
+    window: {
+      rows: Math.max(2, Number(tab.term.rows) || 24),
+      cols: Math.max(10, Number(tab.term.cols) || 80),
+    },
     environ: ["TERM=xterm-256color", "COLORTERM=truecolor"],
   };
   if (tab.role === "admin" && state.adminAllowed) {
@@ -453,8 +611,17 @@ async function connectTab(tab) {
   const ch = cockpit.channel(chOpts);
   tab.channel = ch;
   tab.connected = true;
+  // Reset reconnect counter ONLY after the channel stays alive for 5s (prevents infinite tight loops)
+  tab.stableTimer = setTimeout(() => {
+    tab.stableTimer = null;
+    if (!tab.disposed && tab.channel === ch && tab.connected) {
+      tab.reconnectAttempt = 0;
+      if (state.backend === "tmux") triggerSnapshot();
+    }
+  }, 5000);
 
   ch.addEventListener("message", (_ev, data) => {
+    if (tab.disposed || tab.channel !== ch) return;
     tab.term.write(data);
     if (tab.id !== state.activeTabId && !tab.unread) {
       tab.unread = true;
@@ -462,10 +629,34 @@ async function connectTab(tab) {
     }
   });
   ch.addEventListener("close", (_ev, options) => {
-    if (tab.channel !== ch) return;
+    if (tab.disposed || tab.channel !== ch) return;
+    if (tab.stableTimer) {
+      clearTimeout(tab.stableTimer);
+      tab.stableTimer = null;
+    }
+    tab.channel = null;
     tab.connected = false;
-    const reason = options && options.problem ? ` (${options.problem})` : "";
-    tab.term.writeln(`\r\n[DW Terminal] ${state.t("disconnected")}${reason}`);
+    const problem = options && options.problem ? String(options.problem) : "";
+    const exitStatus = options && typeof options["exit-status"] === "number" ? options["exit-status"] : null;
+    const normalExit = !problem && exitStatus === 0;
+    if (normalExit) {
+      tab.term.writeln(`\r\n[DW Terminal] ${state.t("normalExit")}`);
+    } else {
+      const reason = problem ? ` (${problem})` : "";
+      tab.term.writeln(`\r\n[DW Terminal] ${state.t("disconnected")}${reason}`);
+      // Bounded auto-reconnect on unexpected transport drops when using tmux/screen
+      if (state.backend !== "shell" && tab.reconnectAttempt < RECONNECT_DELAYS_MS.length) {
+        const delay = RECONNECT_DELAYS_MS[tab.reconnectAttempt];
+        tab.reconnectAttempt += 1;
+        tab.term.writeln(`[DW Terminal] ${state.t("reconnecting")} (${tab.reconnectAttempt}/${RECONNECT_DELAYS_MS.length})`);
+        tab.reconnectTimer = setTimeout(() => {
+          tab.reconnectTimer = null;
+          if (!tab.disposed && !tab.connected) {
+            connectTab(tab, { isAutoReconnect: true });
+          }
+        }, delay);
+      }
+    }
     syncActiveUI();
     renderTabBar();
   });
@@ -489,7 +680,7 @@ function nextAutoSessionName() {
   return `term-${Date.now() % 10000}`;
 }
 
-function createTab({ sessionName, role = "user", activate = true }) {
+function createTab({ sessionName, role = "user", activate = true, restoredPreview = "" }) {
   if (state.tabs.length >= MAX_TABS) {
     showToast(state.t("tabLimitReached"));
     return null;
@@ -518,7 +709,12 @@ function createTab({ sessionName, role = "user", activate = true }) {
 
   const fitAddon = new FitAddon();
   const searchAddon = new SearchAddon();
-  const webLinksAddon = new WebLinksAddon();
+  // OWASP XSS guard: only open strictly http/https links with noopener/noreferrer
+  const webLinksAddon = new WebLinksAddon((_ev, uri) => {
+    if (isSafeWebUrl(uri)) {
+      window.open(uri, "_blank", "noopener,noreferrer");
+    }
+  });
   term.loadAddon(fitAddon);
   term.loadAddon(searchAddon);
   term.loadAddon(webLinksAddon);
@@ -535,6 +731,11 @@ function createTab({ sessionName, role = "user", activate = true }) {
     channel: null,
     connected: false,
     unread: false,
+    disposed: false,
+    connectSeq: 0,
+    reconnectAttempt: 0,
+    reconnectTimer: null,
+    stableTimer: null,
   };
 
   attachOsc52Handler(term, () => showToast(state.t("copied")));
@@ -566,7 +767,6 @@ function createTab({ sessionName, role = "user", activate = true }) {
       toggleRollup();
       return false;
     }
-    // Multi-tab keyboard shortcuts
     if (ev.altKey && !ev.ctrlKey && key === "t") {
       ev.preventDefault();
       openNewAutoTab();
@@ -601,7 +801,7 @@ function createTab({ sessionName, role = "user", activate = true }) {
   pane.addEventListener("mouseup", () => {
     if (!state.prefs.copyOnSelect) return;
     setTimeout(() => {
-      if (term.hasSelection()) copySelection(tab);
+      if (!tab.disposed && term.hasSelection()) copySelection(tab);
     }, 15);
   });
 
@@ -615,7 +815,7 @@ function createTab({ sessionName, role = "user", activate = true }) {
   });
 
   term.onData((data) => {
-    if (tab.role === "ro") return;
+    if (tab.disposed || tab.role === "ro") return;
     if (tab.channel && tab.connected) {
       tab.channel.send(data);
     }
@@ -627,7 +827,7 @@ function createTab({ sessionName, role = "user", activate = true }) {
   } else {
     renderTabBar();
   }
-  connectTab(tab);
+  connectTab(tab, { restoredPreview });
   persistTabs();
   return tab;
 }
@@ -655,7 +855,7 @@ function openOrFocusSession(sessionName, role = "user") {
 
 function switchTab(tabId) {
   const target = state.tabs.find((t) => t.id === tabId);
-  if (!target) return;
+  if (!target || target.disposed) return;
   for (const t of state.tabs) {
     t.pane.classList.toggle("active", t.id === target.id);
   }
@@ -680,7 +880,7 @@ function closeTab(tabId) {
   const idx = state.tabs.findIndex((t) => t.id === tabId);
   if (idx === -1) return;
   const tab = state.tabs[idx];
-  // Closing a tab ONLY detaches its PTY channel; tmux session stays alive!
+  tab.disposed = true;
   disconnectTab(tab);
   if (state.webglOwnerId === tab.id) {
     detachWebgl();
@@ -774,14 +974,16 @@ function syncActiveUI() {
   el("banner-disconnect").classList.toggle("hidden", tab.connected);
 
   const ro = tab.role === "ro";
+  const isTmux = state.backend === "tmux";
   el("banner-ro").classList.toggle("hidden", !ro);
   el("banner-ro").textContent = state.t("roBanner");
   el("btn-paste").disabled = ro;
-  el("btn-mouse-mode").disabled = ro || state.backend !== "tmux";
-  el("btn-split-h").disabled = ro || state.backend !== "tmux";
-  el("btn-split-v").disabled = ro || state.backend !== "tmux";
-  el("btn-new-win").disabled = ro || state.backend !== "tmux";
-  el("btn-create-session").disabled = false;
+  el("btn-mouse-mode").disabled = ro || !isTmux;
+  el("btn-split-h").disabled = ro || !isTmux;
+  el("btn-split-v").disabled = ro || !isTmux;
+  el("btn-new-win").disabled = ro || !isTmux;
+  el("btn-save-snapshot").disabled = ro || !isTmux;
+  el("btn-create-session").disabled = ro;
 
   const roleSel = el("select-role");
   roleSel.value = tab.role;
@@ -792,11 +994,15 @@ function syncActiveUI() {
   }
 }
 
-// --- Session Sidebar ---
+// --- Session Sidebar (role-aware, race-free, flicker-free) ---
 async function refreshSessions() {
+  const mySeq = ++state.refreshSeq;
+  const active = getActiveTab();
+  const queryRole = active && active.role === "admin" && state.adminAllowed ? "admin" : "user";
+  const rows = await listSessions(state.backend, queryRole, state.adminAllowed);
+  if (mySeq !== state.refreshSeq) return; // Discard stale response
+
   const listEl = el("session-list");
-  while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
-  const rows = await listSessions(state.backend, "user", state.adminAllowed);
   const seen = new Set(rows.map((r) => r.name));
   for (const t of state.tabs) {
     if (!seen.has(t.sessionName) && state.backend !== "shell") {
@@ -804,16 +1010,18 @@ async function refreshSessions() {
       rows.unshift({ name: t.sessionName, windows: 1, attached: t.connected, created: 0 });
     }
   }
-  const active = getActiveTab();
+  const latestActive = getActiveTab();
+  const ro = latestActive && latestActive.role === "ro";
+  const frag = document.createDocumentFragment();
   for (const s of rows) {
     const item = document.createElement("div");
-    item.className = "dw-session-item" + (active && s.name === active.sessionName ? " active" : "");
+    item.className = "dw-session-item" + (latestActive && s.name === latestActive.sessionName ? " active" : "");
     item.setAttribute("role", "listitem");
 
     const nameBtn = document.createElement("span");
     nameBtn.className = "dw-session-name";
     nameBtn.textContent = s.name;
-    nameBtn.addEventListener("click", () => openOrFocusSession(s.name, "user"));
+    nameBtn.addEventListener("click", () => openOrFocusSession(s.name, ro ? "ro" : queryRole));
 
     const meta = document.createElement("span");
     meta.className = "dw-session-meta";
@@ -822,7 +1030,7 @@ async function refreshSessions() {
     item.appendChild(nameBtn);
     item.appendChild(meta);
 
-    if (state.backend === "tmux") {
+    if (state.backend === "tmux" && !ro) {
       const killBtn = document.createElement("button");
       killBtn.type = "button";
       killBtn.className = "dw-session-kill";
@@ -837,7 +1045,7 @@ async function refreshSessions() {
         });
         if (!conf.ok) return;
         try {
-          await killSession(s.name, "user", state.adminAllowed);
+          await killSession(s.name, queryRole, state.adminAllowed);
           for (const t of [...state.tabs]) {
             if (t.sessionName === s.name) {
               disconnectTab(t);
@@ -846,14 +1054,17 @@ async function refreshSessions() {
           renderTabBar();
           syncActiveUI();
           refreshSessions();
+          triggerSnapshot();
         } catch (err) {
           showToast(String(err));
         }
       });
       item.appendChild(killBtn);
     }
-    listEl.appendChild(item);
+    frag.appendChild(item);
   }
+  while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+  listEl.appendChild(frag);
 }
 
 async function runTmuxAction(fn) {
@@ -866,6 +1077,7 @@ async function runTmuxAction(fn) {
   try {
     await fn();
     refreshSessions();
+    triggerSnapshot();
     tab.term.focus();
   } catch (err) {
     showToast(String(err && err.message ? err.message : err));
@@ -912,9 +1124,26 @@ function applyLayoutState() {
   el("dw-sidebar").classList.toggle("collapsed", rolled || Boolean(state.prefs.sidebarCollapsed));
 }
 
+function applyRebootBannerText() {
+  if (!state.rebootInfo) return;
+  el("banner-reboot-text").textContent = `${state.t("rebootRestored")} (${state.rebootInfo.resurrectedCount})`;
+  el("banner-reboot-cmds").textContent = state.rebootInfo.previousCommands.length > 0
+    ? `${state.t("prevCommandsHint")} ${state.rebootInfo.previousCommands.join(" · ")}`
+    : "";
+}
+
 function applyTranslations() {
   const t = state.t;
+  document.documentElement.lang = state.prefs.lang;
+  el("dw-sidebar").setAttribute("aria-label", t("sessions"));
+  el("dw-tabbar").setAttribute("aria-label", t("sessions"));
+  el("settings-drawer").setAttribute("aria-label", t("settings"));
+  el("select-role").setAttribute("aria-label", t("role"));
+  el("input-session-name").setAttribute("aria-label", t("newSession"));
+  el("input-search").setAttribute("aria-label", t("search"));
   el("lbl-sessions").textContent = t("sessions");
+  el("btn-refresh-sessions").title = t("refresh");
+  el("btn-toggle-sidebar").title = t("sidebarToggle");
   el("input-session-name").placeholder = t("sessionPlaceholder");
   el("btn-create-session").textContent = t("create");
   el("btn-new-tab").title = `${t("newTab")} (Alt+T)`;
@@ -923,11 +1152,20 @@ function applyTranslations() {
   el("btn-copy-sel").textContent = t("copy");
   el("btn-paste").textContent = t("paste");
   el("btn-search-toggle").textContent = t("search");
+  el("btn-search-prev").title = t("searchPrev");
+  el("btn-search-next").title = t("searchNext");
+  el("chk-search-case").parentElement.title = t("searchCase");
+  el("chk-search-regex").parentElement.title = t("searchRegex");
+  el("btn-search-close").title = t("close");
   el("btn-split-h").textContent = t("splitH");
   el("btn-split-v").textContent = t("splitV");
   el("btn-new-win").textContent = `+ ${t("newWin")}`;
+  el("btn-save-snapshot").textContent = t("saveSnapshot");
+  el("btn-save-snapshot").title = t("snapshotSaved");
+  el("btn-reboot-dismiss").title = t("close");
   el("btn-export-log").textContent = t("exportLog");
   el("btn-settings").textContent = t("settings");
+  el("btn-settings-close").title = t("close");
   el("btn-rollup").title = t("rollup");
   el("btn-expand").textContent = `▼ ${t("expand")}`;
   el("btn-reconnect").textContent = t("reconnect");
@@ -940,7 +1178,11 @@ function applyTranslations() {
   el("lbl-lang").textContent = t("language");
   el("lbl-font-size").textContent = t("fontSize");
   el("lbl-font-family").textContent = t("fontFamily");
+  el("opt-font-system").textContent = t("fontSystem");
   el("lbl-cursor-style").textContent = t("cursorStyle");
+  el("opt-cursor-block").textContent = t("cursorBlock");
+  el("opt-cursor-bar").textContent = t("cursorBar");
+  el("opt-cursor-underline").textContent = t("cursorUnderline");
   el("lbl-cursor-blink").textContent = t("cursorBlink");
   el("lbl-scrollback").textContent = t("scrollback");
   el("lbl-copy-on-select").textContent = t("copyOnSelect");
@@ -953,6 +1195,7 @@ function applyTranslations() {
   const rcSel = el("select-right-click");
   rcSel.querySelector('option[value="menu"]').textContent = t("rcMenu");
   rcSel.querySelector('option[value="paste"]').textContent = t("rcPaste");
+  applyRebootBannerText();
   updateMouseButton();
   syncActiveUI();
   renderTabBar();
@@ -1027,11 +1270,13 @@ el("btn-new-win").addEventListener("click", () => {
   const tab = getActiveTab();
   if (tab) runTmuxAction(() => newWindow(tab.sessionName, tab.role, state.adminAllowed));
 });
+el("btn-save-snapshot").addEventListener("click", () => triggerSnapshot({ manual: true }));
 el("btn-export-log").addEventListener("click", () => exportScrollback(getActiveTab()));
 el("btn-reconnect").addEventListener("click", () => {
   const tab = getActiveTab();
   if (tab) connectTab(tab);
 });
+el("btn-reboot-dismiss").addEventListener("click", () => el("banner-reboot").classList.add("hidden"));
 el("btn-copy-tmux-cmd").addEventListener("click", async () => {
   const ok = await copyText(el("banner-tmux-cmd").textContent || "");
   showToast(state.t(ok ? "copied" : "copyFailed"));
@@ -1039,6 +1284,11 @@ el("btn-copy-tmux-cmd").addEventListener("click", async () => {
 
 el("form-new-session").addEventListener("submit", (ev) => {
   ev.preventDefault();
+  const active = getActiveTab();
+  if (active && active.role === "ro") {
+    showToast(state.t("pasteBlockedRo"));
+    return;
+  }
   const input = el("input-session-name");
   const raw = input.value.trim();
   if (!raw) return;
@@ -1071,14 +1321,14 @@ el("btn-settings").addEventListener("click", () => el("settings-drawer").classLi
 el("btn-settings-close").addEventListener("click", () => el("settings-drawer").classList.add("hidden"));
 
 el("select-theme").addEventListener("change", (ev) => {
-  state.prefs.theme = ev.target.value;
+  state.prefs.theme = THEMES[ev.target.value] ? ev.target.value : "dimworks-dark";
   savePrefs(state.prefs);
   applyTheme(state.prefs.theme, null);
   const xtermTheme = (THEMES[state.prefs.theme] || THEMES["dimworks-dark"]).xterm;
   for (const t of state.tabs) t.term.options.theme = xtermTheme;
 });
 el("select-lang").addEventListener("change", (ev) => {
-  state.prefs.lang = ev.target.value;
+  state.prefs.lang = LOCALES[ev.target.value] ? ev.target.value : "en";
   state.t = makeTranslator(state.prefs.lang);
   try { window.localStorage.setItem("dw_term_lang", state.prefs.lang); } catch {}
   savePrefs(state.prefs);
@@ -1093,12 +1343,14 @@ el("input-font-size").addEventListener("change", (ev) => {
   fitAndResize(getActiveTab());
 });
 el("select-font-family").addEventListener("change", (ev) => {
+  if (!VALID_FONTS.has(ev.target.value)) return;
   state.prefs.fontFamily = ev.target.value;
   savePrefs(state.prefs);
   for (const t of state.tabs) t.term.options.fontFamily = ev.target.value;
   fitAndResize(getActiveTab());
 });
 el("select-cursor-style").addEventListener("change", (ev) => {
+  if (!VALID_CURSORS.has(ev.target.value)) return;
   state.prefs.cursorStyle = ev.target.value;
   savePrefs(state.prefs);
   for (const t of state.tabs) t.term.options.cursorStyle = ev.target.value;
@@ -1134,7 +1386,16 @@ el("chk-webgl").addEventListener("change", (ev) => {
   fitAndResize(getActiveTab());
 });
 
-// --- Global Shortcut Fallback when focus is outside xterm ---
+// Clean detach on page unload (never kills tmux sessions on server!)
+window.addEventListener("beforeunload", () => {
+  clearInterval(state.snapshotTimer);
+  for (const tab of state.tabs) {
+    tab.disposed = true;
+    disconnectTab(tab);
+  }
+});
+
+// Global F11 fallback when focus is outside xterm
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "F11") {
     ev.preventDefault();
@@ -1179,7 +1440,27 @@ async function bootstrap() {
     el("banner-tmux").classList.remove("hidden");
   }
 
-  // Restore saved tabs (up to MAX_TABS)
+  // Automatic server-reboot detection & safe tmux resurrection!
+  let scrollbackBySession = {};
+  if (isTmux) {
+    const resurrected = await detectAndResurrectAfterReboot({
+      backend: state.backend,
+      historyLimit: state.prefs.scrollback,
+      mouseOn: state.prefs.mouseOn,
+      adminAllowed: state.adminAllowed,
+    });
+    if (resurrected && resurrected.resurrectedCount > 0) {
+      state.rebootInfo = resurrected;
+      scrollbackBySession = resurrected.scrollbackBySession || {};
+      applyRebootBannerText();
+      el("banner-reboot").classList.remove("hidden");
+      showToast(state.t("resurrectedToast"));
+      if (resurrected.openTabs.length > 0) {
+        state.prefs.openTabs = resurrected.openTabs.slice(0, MAX_TABS);
+      }
+    }
+  }
+
   const saved = Array.isArray(state.prefs.openTabs) && state.prefs.openTabs.length > 0
     ? state.prefs.openTabs.slice(0, MAX_TABS)
     : [{ sessionName: state.prefs.lastSession || "main", role: "user" }];
@@ -1187,11 +1468,22 @@ async function bootstrap() {
 
   for (let i = 0; i < saved.length; i += 1) {
     const entry = saved[i] || {};
+    const sName = safeSessionName(entry.sessionName, `term-${i + 1}`);
     createTab({
-      sessionName: entry.sessionName || `term-${i + 1}`,
+      sessionName: sName,
       role: entry.role || "user",
       activate: i === desiredIdx,
+      restoredPreview: scrollbackBySession[sName] || "",
     });
+  }
+
+  // Periodic reboot snapshot every 30s (only when tmux is live)
+  if (isTmux) {
+    clearInterval(state.snapshotTimer);
+    state.snapshotTimer = setInterval(() => {
+      triggerSnapshot();
+    }, AUTO_SNAPSHOT_MS);
+    setTimeout(() => triggerSnapshot(), 4000);
   }
 }
 
